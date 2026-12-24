@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { buildWorld, heightAt, pathX, LIMIT } from './world.js';
 import { createCombat } from './combat.js';
+import { createMagic } from './magic.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -40,8 +41,9 @@ const combat = createCombat({
   scene, camera, canvas, pos, solids,
   getYaw: () => yaw,
   isPlaying: () => playing,
-  reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); setStamina(100); }
+  reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); setStamina(100); magic.reset(); }
 });
+const magic = createMagic({ scene, camera, pos, solids, combat, isPlaying: () => playing });
 // Stamina bar, under the health bar
 let stamina = 100, tired = false;
 $('hud').insertAdjacentHTML('beforeend', '<div class="bar" style="left:14px;top:calc(56px + env(safe-area-inset-top))">Stamina<i></i></div>');
@@ -170,6 +172,7 @@ renderer.setAnimationLoop(now => {
   if (playing) {
     if (!combat.dead) update(dt);
     combat.update(dt);
+    magic.update(dt);
   }
   camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
   camera.rotation.set(pitch, yaw, 0);
