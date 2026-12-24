@@ -112,6 +112,59 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     scene.add(mesh);
     effects.push({ mesh, life, max: life, grow });
   }
+  // Soft glow texture, shock rings and one shared light for spell flashes
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d'), fade = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  fade.addColorStop(0, '#fff');
+  fade.addColorStop(0.3, '#fff9');
+  fade.addColorStop(1, '#fff0');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 64, 64);
+  const soft = new THREE.CanvasTexture(c);
+  const sprite = (color, size) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    s.scale.setScalar(size);
+    return s;
+  };
+  const light = new THREE.PointLight(0xffffff, 0, 14, 1.5);
+  scene.add(light);
+  const lowQuality = () => scene.fog.far < 55;   // the Low preset has short fog
+  function shine(point, color, power) {
+    if (lowQuality()) return;
+    light.position.copy(point);
+    light.color.set(color);
+    light.intensity = power;
+  }
+  function impact(point, name, color) {
+    const flare = sprite(color, 2);
+    flare.position.copy(point);
+    effect(flare, 0.4, 9);
+    const wave = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    wave.position.set(point.x, heightAt(point.x, point.z) + 0.12, point.z);
+    effect(wave, 0.6, 6);
+    shine(point, color, 40);
+    const count = lowQuality() ? 3 : 8;
+    for (let i = 0; i < count; i++) {
+      const a = i / count * Math.PI * 2, x = point.x + Math.cos(a), z = point.z + Math.sin(a);
+      if (name === 'Ice') {   // ice spikes burst from the ground
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.1, 5),
+          new THREE.MeshBasicMaterial({ color: 0xbdeeff, transparent: true }));
+        spike.position.set(x, heightAt(x, z) + 0.45, z);
+        spike.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4);
+        effect(spike, 1.1, 0);
+      } else if (name === 'Fire') {   // flames and smoke
+        const puff = sprite(i % 2 ? 0xff5a10 : 0xffb020, 0.8);
+        puff.position.set(point.x + Math.cos(a) * 0.5, point.y + Math.random() * 0.8, point.z + Math.sin(a) * 0.5);
+        effect(puff, 0.7, 2);
+        fx.spawn(puff.position, 0x4a3a34, 1, 0.5, 1.2, 0.16, -1.2);
+      } else {   // ground arcs
+        arc(wave.position, new THREE.Vector3(x + Math.cos(a), heightAt(x, z) + 0.1, z + Math.sin(a)), 0.035, 0.25, 0.35);
+      }
+    }
+  }
+
   function burst(point, color) {
     const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1),
       new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
@@ -165,6 +218,8 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
         arc(start, start.clone().add(new THREE.Vector3(Math.random() * 4 - 2, -1.5, Math.random() * 4 - 2)), 0.04, 0.25, 0.3);
       }
       burst(end, spell.color);
+      impact(end, 'Bolt', spell.color);
+      arc(sky, end, 0.04, 1.1, 0.25);
       fx.spawn(end, 0xe2ccff, 35, 5, 0.6, 0.07, 9);
       flashing = 0.6;
       combat.damage(spell.damage);
@@ -184,6 +239,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
         part(shell, new THREE.OctahedronGeometry(0.08), iceMat, Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0);
       }
     }
+    mesh.add(sprite(spell.color, spell.name === 'Fire' ? 1.3 : 1));
     mesh.position.copy(from);
     mesh.lookAt(goal);
     scene.add(mesh);
@@ -252,6 +308,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     if (ritual !== null) animateRitual(dt);
     else if (casting) { if (combat.dead) { casting = null; fx.pose('rest'); } else animateCast(dt); }
     fx.update(dt);
+    light.intensity = Math.max(0, light.intensity - dt * 90);
     lowered += ((casting || ritual !== null ? 1 : 0) - lowered) * Math.min(1, dt * 12);
     dagger.position.y -= lowered * 0.5;   // put the dagger away while casting
     veil.style.opacity = ritual !== null ? 0.45 + Math.sin(ritual * 8) * 0.2 : 0;
@@ -276,6 +333,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
       p.addScaledVector(shot.velocity, dt);
       shot.life -= dt;
       shot.shell.rotation.z += dt * 9;
+      shine(p, shot.spell.color, 15);
       const fire = shot.spell.name === 'Fire';
       fx.spawn(p, fire ? (Math.random() < 0.5 ? 0xff6a1a : 0xffc12e) : 0xcdf3ff, 2, 0.5, 0.35, fire ? 0.1 : 0.06, fire ? -2 : 1);
       const hit = combat.alive && p.distanceTo(chestOfMonster()) < 1;
@@ -287,6 +345,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
         if (shot.spell.name === 'Ice') { combat.slow(4); frost = 4; }
       }
       burst(p, shot.spell.color);
+      impact(p, shot.spell.name, shot.spell.color);
       burst(p, fire ? 0xffd23a : 0xe8fbff);
       fx.spawn(p, fire ? 0xff8a1f : 0xaee6ff, 30, 4, 0.7, 0.08, 7);
       shot.shell.children.forEach(c => c.geometry.dispose());
