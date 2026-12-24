@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { heightAt, ALTAR } from './world.js';
+import { createFx } from './fx.js';
 
 const CSS = `
 .spell { position: fixed; right: calc(128px + env(safe-area-inset-right)); width: 56px; height: 56px; border-radius: 50%; border: 2px solid #fff; color: #fff; font: 700 13px system-ui; text-shadow: 0 1px 2px #000; touch-action: none; }
 #use, #take { z-index: 5; }
 #take { position: fixed; left: 50%; bottom: calc(190px + env(safe-area-inset-bottom)); transform: translateX(-50%); white-space: nowrap; padding: 13px 24px; border: 2px solid #7ff; border-radius: 30px; background: #12281fee; color: #fff; font: 700 17px system-ui; }
+#veil, #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+#veil { box-shadow: inset 0 0 110px 45px #8a2be2; } #flash { background: #efe2ff; }
+#hud.ritual button { visibility: hidden; }
 #magicmsg { position: fixed; top: 32%; width: 100%; text-align: center; font: 700 22px Georgia, serif; color: #bff; text-shadow: 0 2px 4px #000; pointer-events: none; }
 @media (pointer: fine) { .spell { right: auto; bottom: 20px !important; width: 68px; height: 68px; } }`;
 
@@ -61,16 +65,45 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   const beam = part(altar, new THREE.CylinderGeometry(0.25, 0.25, 30, 6, 1, true),
     new THREE.MeshBasicMaterial({ color: 0x4dffe0, transparent: true, opacity: 0.25, depthWrite: false, fog: false }), 0, 16, 0);
 
+  const dagger = camera.children[0];
+  const fx = createFx(scene, camera);
+  const veil = add('<div id="veil"></div>');
+  const flash = add('<div id="flash"></div>');
+  let ritual = null, casting = null, flashing = 0, frost = 0, lowered = 0;
+
+  // Ice crystals that cover a slowed monster
+  const ice = new THREE.Group();
+  const iceMat = new THREE.MeshBasicMaterial({ color: 0xbdeeff, transparent: true, opacity: 0.75 });
+  for (let i = 0; i < 10; i++) {
+    const a = i * 2.4;
+    const c = part(ice, new THREE.OctahedronGeometry(0.13), iceMat, Math.cos(a) * 0.55, 0.4 + i * 0.11, Math.sin(a) * 0.55);
+    c.scale.y = 2;
+    c.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6);
+  }
+  combat.monster.add(ice);
+  ice.visible = false;
+
   let unlocked = false, energy = 100, note = 0, shots = [], effects = [];
   const near = () => Math.hypot(pos.x - ALTAR.x, pos.z - ALTAR.z) < 3;
   const say = (text, time = 3) => { message.textContent = text; note = time; };
 
   function collect() {
-    if (!isPlaying() || combat.dead || unlocked || !near()) return;
+    if (!isPlaying() || combat.dead || unlocked || ritual !== null || !near()) return;
+    ritual = 0;
+    casting = null;
+    book.visible = beam.visible = false;
+    hud.classList.add('ritual');
+  }
+  function awaken() {
+    ritual = null;
     unlocked = true;
-    book.visible = beam.visible = bar.hidden = false;
+    bar.hidden = false;
+    hud.classList.remove('ritual');
+    fx.ritualBook(-1);
+    fx.pose('rest');
+    flashing = 1;
     SPELLS.forEach(s => { s.button.hidden = false; });
-    say('The Ancient Magic has awakened!', 4);
+    say('THE ANCIENT MAGIC HAS AWAKENED!', 4);
     navigator.vibrate?.([60, 60, 120]);
   }
   take.addEventListener('click', collect);
@@ -87,41 +120,116 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   }
   const chestOfMonster = () => combat.monster.position.clone().setY(combat.monster.position.y + 0.9);
 
-  function cast(spell) {
-    if (!unlocked || !isPlaying() || combat.dead || spell.wait > 0) return;
-    if (energy < spell.cost) return say('Not enough magic energy', 1.2);
-    const from = camera.position.clone();
+  function aim() {
+    const eye = camera.position;
     const dir = camera.getWorldDirection(new THREE.Vector3());
-    const to = chestOfMonster().sub(from);
-    const distance = to.length();
-    to.normalize();
-    const aimed = combat.alive && dir.dot(to) > 0.9;   // gentle aim help
+    const to = chestOfMonster().sub(eye);
+    return { dir, distance: to.length(), aimed: combat.alive && dir.dot(to.normalize()) > 0.9 };
+  }
 
+  // Step 1: check and pay, then start the hand sign
+  function cast(spell) {
+    if (!unlocked || !isPlaying() || combat.dead || casting || spell.wait > 0) return;
+    if (energy < spell.cost) return say('Not enough magic energy', 1.2);
     if (spell.name === 'Bolt') {
-      if (!aimed || distance > 18) return say('No target for lightning', 1.2);
-      const end = chestOfMonster();
-      let a = end.clone().setY(end.y + 9);
-      for (let i = 1; i <= 7; i++) {
-        const b = end.clone().setY(end.y + 9 * (1 - i / 7));
-        if (i < 7) { b.x += Math.random() - 0.5; b.z += Math.random() - 0.5; }
-        const seg = new THREE.Mesh(box(0.1, 0.1, a.distanceTo(b)),
-          new THREE.MeshBasicMaterial({ color: 0xe2ccff, transparent: true }));
-        seg.position.copy(a).lerp(b, 0.5);
-        seg.lookAt(b);
-        effect(seg, 0.3, 0);
-        a = b;
-      }
-      burst(end, spell.color);
-      combat.damage(spell.damage);
-    } else {
-      const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), glow(spell.color));
-      const aim = aimed ? to : dir;
-      mesh.position.copy(from).addScaledVector(aim, 0.8);
-      scene.add(mesh);
-      shots.push({ mesh, spell, velocity: aim.clone().multiplyScalar(22), life: 1.4 });
+      const a = aim();
+      if (!a.aimed || a.distance > 18) return say('No target for lightning', 1.2);
     }
     energy -= spell.cost;
     spell.wait = spell.cooldown;
+    casting = { spell, t: 0, time: spell.name === 'Bolt' ? 1.1 : 0.8, done: false };
+  }
+
+  function arc(a, b, width, jitter, life) {
+    let from = a.clone();
+    for (let i = 1; i <= 7; i++) {
+      const next = a.clone().lerp(b, i / 7);
+      if (i < 7) next.add(new THREE.Vector3().randomDirection().multiplyScalar(jitter));
+      const seg = new THREE.Mesh(box(width, width, from.distanceTo(next)),
+        new THREE.MeshBasicMaterial({ color: 0xe2ccff, transparent: true }));
+      seg.position.copy(from).lerp(next, 0.5);
+      seg.lookAt(next);
+      effect(seg, life, 0);
+      from = next;
+    }
+  }
+
+  // Step 2: release the spell
+  function release(spell) {
+    if (spell.name === 'Bolt') {
+      if (!combat.alive) return;
+      const end = chestOfMonster(), sky = end.clone().setY(end.y + 9);
+      arc(sky, end, 0.12, 0.6, 0.45);
+      for (let i = 0; i < 4; i++) {
+        const start = sky.clone().lerp(end, 0.2 + i * 0.2);
+        arc(start, start.clone().add(new THREE.Vector3(Math.random() * 4 - 2, -1.5, Math.random() * 4 - 2)), 0.04, 0.25, 0.3);
+      }
+      burst(end, spell.color);
+      fx.spawn(end, 0xe2ccff, 35, 5, 0.6, 0.07, 9);
+      flashing = 0.6;
+      combat.damage(spell.damage);
+      return;
+    }
+    const hand = spell.name === 'Fire' ? 0 : 1;
+    const from = fx.handPoint(hand);
+    const { dir, aimed } = aim();
+    const goal = aimed ? chestOfMonster() : camera.position.clone().addScaledVector(dir, 20);
+    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 0), glow(spell.name === 'Fire' ? 0xffe066 : 0xe8fbff));
+    const shell = part(mesh, new THREE.IcosahedronGeometry(0.25, 1),
+      new THREE.MeshBasicMaterial({ color: spell.color, transparent: true, opacity: 0.5, depthWrite: false }), 0, 0, 0);
+    if (spell.name === 'Ice') {
+      mesh.scale.set(0.8, 0.8, 1.8);
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2;
+        part(shell, new THREE.OctahedronGeometry(0.08), iceMat, Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0);
+      }
+    }
+    mesh.position.copy(from);
+    mesh.lookAt(goal);
+    scene.add(mesh);
+    shots.push({ mesh, shell, spell, velocity: goal.sub(from).normalize().multiplyScalar(22), life: 1.4 });
+  }
+
+  // Hand signs and gathering energy
+  function animateCast(dt) {
+    const c = casting, { name, color } = c.spell;
+    c.t += dt;
+    const p = c.t / c.time;
+    if (name === 'Fire') fx.pose(p < 0.65 ? 'fireCharge' : 'fireThrow');
+    else if (name === 'Ice') fx.pose('rest', p < 0.65 ? 'iceSign' : 'iceThrow');
+    else {
+      const sign = p < 0.3 ? 'boltClose' : p < 0.65 ? 'boltWide' : 'boltPush';
+      fx.pose(sign, sign);
+    }
+    if (p < 0.65) {
+      const point = fx.handPoint(name === 'Ice' ? 1 : 0);
+      if (name === 'Bolt') {
+        const other = fx.handPoint(1);
+        arc(point, other, 0.006, 0.04, 0.07);
+        point.lerp(other, 0.5);
+      }
+      fx.spawn(point, color, 2, 0.2, 0.25, 0.008 + p * 0.015);
+    }
+    if (!c.done && p >= 0.65) { c.done = true; release(c.spell); }
+    if (p >= 1) { casting = null; fx.pose('rest'); }
+  }
+
+  // Book collection sequence (about 5 seconds)
+  function animateRitual(dt) {
+    ritual += dt;
+    fx.ritualBook(ritual);
+    const sign = ['cross', 'clasp', 'seal', 'cross', 'open'][Math.min(4, Math.floor(ritual / 0.9))];
+    fx.pose(sign, sign);
+    camera.updateMatrixWorld();
+    // Particles flow from the book towards the player
+    for (let i = 0; i < 2 && ritual > 1; i++) {
+      const k = (ritual * 1.3 + i / 2) % 1;
+      const p = new THREE.Vector3(Math.sin(k * 9 + i * 3) * 0.07, 0.05 - k * 0.35, -0.8 + k * 0.5);
+      fx.spawn(camera.localToWorld(p), 0xb56bff, 1, 0.05, 0.3, 0.012);
+    }
+    const around = new THREE.Vector3(Math.cos(ritual * 5), -1.2, Math.sin(ritual * 5)).add(camera.position);
+    fx.spawn(around, 0x9a4dff, 1, 0.15, 1.2, 0.06, -1.5);
+    if (ritual > 4.8) awaken();
   }
 
   SPELLS.forEach((spell, i) => {
@@ -141,7 +249,18 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   function update(dt) {
     book.position.y = 1.85 + Math.sin(performance.now() / 500) * 0.12;
     book.rotation.y += dt;
-    take.hidden = unlocked || combat.dead || !near();
+    if (ritual !== null) animateRitual(dt);
+    else if (casting) { if (combat.dead) { casting = null; fx.pose('rest'); } else animateCast(dt); }
+    fx.update(dt);
+    lowered += ((casting || ritual !== null ? 1 : 0) - lowered) * Math.min(1, dt * 12);
+    dagger.position.y -= lowered * 0.5;   // put the dagger away while casting
+    veil.style.opacity = ritual !== null ? 0.45 + Math.sin(ritual * 8) * 0.2 : 0;
+    flashing = Math.max(0, flashing - dt * 1.6);
+    flash.style.opacity = flashing;
+    frost = combat.alive ? Math.max(0, frost - dt) : 0;
+    ice.visible = frost > 0;
+    if (frost > 0 && Math.random() < dt * 20) fx.spawn(chestOfMonster(), 0xdff6ff, 1, 0.8, 0.8, 0.05, 2);
+    take.hidden = unlocked || ritual !== null || combat.dead || !near();
     take.textContent = 'Take the magic book' + (fine ? ' (E)' : '');
     if (note > 0 && (note -= dt) <= 0) message.textContent = '';
     if (unlocked) energy = Math.min(100, energy + 8 * dt);
@@ -156,15 +275,23 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
       const p = shot.mesh.position;
       p.addScaledVector(shot.velocity, dt);
       shot.life -= dt;
+      shot.shell.rotation.z += dt * 9;
+      const fire = shot.spell.name === 'Fire';
+      fx.spawn(p, fire ? (Math.random() < 0.5 ? 0xff6a1a : 0xffc12e) : 0xcdf3ff, 2, 0.5, 0.35, fire ? 0.1 : 0.06, fire ? -2 : 1);
       const hit = combat.alive && p.distanceTo(chestOfMonster()) < 1;
       const blocked = p.y < heightAt(p.x, p.z) ||
         (p.y < heightAt(p.x, p.z) + 3 && solids.some(s => Math.hypot(p.x - s.x, p.z - s.z) < s.r));
       if (!hit && !blocked && shot.life > 0) return true;
       if (hit) {
         combat.damage(shot.spell.damage);
-        if (shot.spell.name === 'Ice') combat.slow(4);
+        if (shot.spell.name === 'Ice') { combat.slow(4); frost = 4; }
       }
       burst(p, shot.spell.color);
+      burst(p, fire ? 0xffd23a : 0xe8fbff);
+      fx.spawn(p, fire ? 0xff8a1f : 0xaee6ff, 30, 4, 0.7, 0.08, 7);
+      shot.shell.children.forEach(c => c.geometry.dispose());
+      shot.shell.geometry.dispose();
+      shot.shell.material.dispose();
       scene.remove(shot.mesh);
       shot.mesh.geometry.dispose();
       shot.mesh.material.dispose();
@@ -185,10 +312,13 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
 
   function reset() {
     energy = 100;
+    casting = null;
+    frost = 0;
+    fx.pose('rest');
     SPELLS.forEach(s => { s.wait = 0; });
     shots.forEach(s => scene.remove(s.mesh));
     shots = [];
   }
 
-  return { update, reset };
+  return { update, reset, get busy() { return ritual !== null; } };
 }
