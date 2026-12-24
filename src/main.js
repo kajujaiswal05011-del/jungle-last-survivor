@@ -5,6 +5,8 @@ import { createCombat } from './combat.js';
 import { createMagic } from './magic.js';
 import { createGfx } from './gfx.js';
 import { createModels } from './models.js';
+import { createWeapons } from './weapons.js';
+import { createUI } from './ui.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -34,7 +36,7 @@ paintRun();
 run.addEventListener('pointerdown', () => { if (!tired) runOn = !runOn; paintRun(); });
 if (touch) $('hud').append(run);
 
-const jump = () => { if (playing && !magic.busy && pos.y === 0) vy = 6; };
+const jump = () => { if (playing && !magic.busy && !ui.paused && pos.y === 0) vy = 6; };
 function look(dx, dy, speed) {
   yaw -= dx * speed;
   pitch = THREE.MathUtils.clamp(pitch - dy * speed, -1.4, 1.4);
@@ -42,10 +44,10 @@ function look(dx, dy, speed) {
 const combat = createCombat({
   scene, camera, canvas, pos, solids,
   getYaw: () => yaw,
-  isPlaying: () => playing && !magic.busy,   // no attacking during the ritual
+  isPlaying: () => playing && !magic.busy && !ui.paused,   // no attacking during the ritual
   reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); setStamina(100); magic.reset(); }
 });
-const magic = createMagic({ scene, camera, pos, solids, combat, isPlaying: () => playing });
+const magic = createMagic({ scene, camera, pos, solids, combat, isPlaying: () => playing && !ui.paused });
 const models = createModels({ scene, monster: combat.monster });   // before gfx, so it gets shadows
 const gfx = createGfx({ renderer, scene, camera, pos, monster: combat.monster, touch });
 // Stamina bar, under the health bar
@@ -169,11 +171,14 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+const weapons = createWeapons({ camera, dagger: combat.dagger, loot: combat.loot });
+const ui = createUI({ pos, combat, magic, lock, getYaw: () => yaw, setYaw: v => { yaw = v; } });
+
 let last = performance.now();
 renderer.setAnimationLoop(now => {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  if (playing) {
+  if (playing && !ui.paused) {
     if (magic.busy) vel.set(0, 0);
     else {
       if (!combat.dead) update(dt);
@@ -183,6 +188,8 @@ renderer.setAnimationLoop(now => {
   }
   camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
   camera.rotation.set(pitch, yaw, 0);
+  ui.update(dt, camera, now);
+  weapons.update(dt);
   models.update(dt);
   gfx.update(dt);
   renderer.render(scene, camera);
