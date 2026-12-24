@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Jungle: The Last Survivor</title>
+  <script>
+    function showError(msg) {
+      const box = document.getElementById('error');
+      if (box) { box.hidden = false; box.textContent = 'Game error: ' + msg; }
+    }
+    addEventListener('error', e => showError(e.message || 'A file failed to load. Refresh the page.'), true);
+    addEventListener('unhandledrejection', e => showError(e.reason));
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="menu">
+    <h1>Jungle<br>The Last Survivor</h1>
+    <button id="play" disabled>Loading…</button>
+    <p>Phone: left stick moves, drag to look.<br>PC: WASD, mouse, Space. Esc frees the mouse.</p>
+  </div>
+  <div id="hud" hidden>
+    <div id="cross">+</div>
+    <div id="stick"><div id="knob"></div></div>
+    <button id="jump">Jump</button>
+  </div>
+  <div id="error" hidden></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
