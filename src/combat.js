@@ -79,14 +79,14 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   const HOME = { x: pathX(-20), z: -20 };   // far from the chest
   const MAX_HP = 200;
   const target = new THREE.Vector2();
-  let hp, mhp, state, timer, bite, swing = 0, flash = 0, hurt = 0, walk = 0;
+  let hp, mhp, state, timer, bite, swing = 0, flash = 0, hurt = 0, walk = 0, slowed = 0;
 
   function start() {
     hp = 100;
     mhp = MAX_HP;
     state = 'idle';
     timer = 2;
-    bite = hurt = 0;
+    bite = hurt = slowed = 0;
     monster.position.set(HOME.x, heightAt(HOME.x, HOME.z), HOME.z);
     monster.rotation.set(0, 0, 0, 'YXZ');
     monster.visible = true;
@@ -108,13 +108,19 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     const d = Math.hypot(dx, dz), yaw = getYaw();
     const facing = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / (d || 1);
     if (d > 2.8 || facing < 0.6) return;   // too far away, or not looking at it
-    mhp -= 25;
-    flash = 0.15;
-    state = 'chase';
+    damage(25);
     bite = Math.max(bite, 0.45);            // a hit makes the monster flinch
     monster.position.x += dx / d * 0.7;
     monster.position.z += dz / d * 0.7;
     navigator.vibrate?.(30);
+  }
+
+  // Shared by the dagger and the spells
+  function damage(amount) {
+    if (mhp <= 0) return;
+    mhp = Math.max(0, mhp - amount);
+    flash = 0.15;
+    state = 'chase';
     if (mhp <= 0) {
       state = 'dead';
       timer = 2.5;
@@ -125,6 +131,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
 
   // Moves the monster towards a point, going around by sliding off solid objects
   function moveTo(x, z, speed, dt) {
+    if (slowed > 0) speed *= 0.4;
     const m = monster.position;
     const dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz) || 1;
     monster.rotation.y = Math.atan2(dx, dz);
@@ -145,6 +152,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     hurt = Math.max(0, hurt - dt * 2);
     timer -= dt;
     cool = Math.max(0, cool - dt);
+    slowed = Math.max(0, slowed - dt);
     $('attack').style.opacity = cool > 0 ? 0.45 : 1;
     if (note > 0 && (note -= dt) <= 0 && hp > 0 && mhp > 0) $('msg').textContent = '';
     lid.rotation.x += ((opened ? -1.9 : 0) - lid.rotation.x) * Math.min(1, dt * 6);
@@ -164,7 +172,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
         if (d > 1.7) { moveTo(pos.x, pos.z, 4.2, dt); bite = Math.max(bite, 0.55); }   // wind-up before a bite
         else {
           monster.rotation.y = Math.atan2(pos.x - m.x, pos.z - m.z);
-          bite -= dt;
+          bite -= slowed > 0 ? dt * 0.5 : dt;
           if (bite <= 0) {
             bite = 1.1;
             hp = Math.max(0, hp - 20);
@@ -195,7 +203,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     // Red glow and a lean backwards warn that a bite is coming
     const warn = state === 'chase' && d <= 1.7 && bite < 0.5 && hp > 0;
     if (state !== 'dead') monster.rotation.x = warn ? -0.35 : 0;
-    skin.emissive.setHex(flash > 0 ? 0xffffff : warn ? 0x881100 : 0);
+    skin.emissive.setHex(flash > 0 ? 0xffffff : warn ? 0x881100 : slowed > 0 ? 0x1166aa : 0);
     const s = Math.sin(swing / 0.3 * Math.PI);
     dagger.position.set(Math.min(0.32, camera.aspect * 0.3) - s * 0.15, -0.25, -0.6 - s * 0.25);
     dagger.rotation.set(-0.3 - s * 1.2, 0, 0.3 + s * 0.5);
@@ -213,5 +221,10 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   });
 
   start();
-  return { update, get dead() { return hp <= 0; } };
+  return {
+    update, damage, monster,
+    slow: seconds => { slowed = seconds; },
+    get alive() { return mhp > 0; },
+    get dead() { return hp <= 0; }
+  };
 }
