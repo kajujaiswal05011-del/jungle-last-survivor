@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { buildWorld, heightAt, pathX, LIMIT } from './world.js';
+import { createCombat } from './combat.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -24,6 +25,12 @@ function look(dx, dy, speed) {
   yaw -= dx * speed;
   pitch = THREE.MathUtils.clamp(pitch - dy * speed, -1.4, 1.4);
 }
+const combat = createCombat({
+  scene, camera, canvas, pos, solids,
+  getYaw: () => yaw,
+  isPlaying: () => playing,
+  reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; }
+});
 function lock() {
   if (!touch) canvas.requestPointerLock()?.catch(() => {});
 }
@@ -130,7 +137,10 @@ let last = performance.now();
 renderer.setAnimationLoop(now => {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  if (playing) update(dt);
+  if (playing) {
+    if (!combat.dead) update(dt);
+    combat.update(dt);
+  }
   camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
   camera.rotation.set(pitch, yaw, 0);
   renderer.render(scene, camera);
