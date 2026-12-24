@@ -4,6 +4,7 @@ import { buildWorld, heightAt, pathX, LIMIT } from './world.js';
 import { createCombat } from './combat.js';
 import { createMagic } from './magic.js';
 import { createGfx } from './gfx.js';
+import { createModels } from './models.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -45,6 +46,7 @@ const combat = createCombat({
   reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); setStamina(100); magic.reset(); }
 });
 const magic = createMagic({ scene, camera, pos, solids, combat, isPlaying: () => playing });
+const models = createModels({ scene, monster: combat.monster });   // before gfx, so it gets shadows
 const gfx = createGfx({ renderer, scene, camera, pos, monster: combat.monster, touch });
 // Stamina bar, under the health bar
 let stamina = 100, tired = false;
@@ -181,6 +183,7 @@ renderer.setAnimationLoop(now => {
   }
   camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
   camera.rotation.set(pitch, yaw, 0);
+  models.update(dt);
   gfx.update(dt);
   renderer.render(scene, camera);
 });
