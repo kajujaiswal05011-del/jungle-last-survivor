@@ -9,6 +9,7 @@ const CSS = `
 @media (pointer: fine) { #attack { display: none; } }
 #hurt { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 90px 30px #c00; opacity: 0; }
 #msg { position: fixed; top: 22%; width: 100%; text-align: center; font: 700 24px Georgia, serif; text-shadow: 0 2px 4px #000; pointer-events: none; }
+#use { position: fixed; left: 50%; bottom: calc(190px + env(safe-area-inset-bottom)); transform: translateX(-50%); white-space: nowrap; padding: 13px 24px; border: 2px solid #fff; border-radius: 30px; background: #12281fee; color: #fff; font: 700 17px system-ui; touch-action: none; }
 #retry { position: fixed; top: 58%; left: 50%; transform: translateX(-50%); padding: 14px 40px; border: 0; border-radius: 6px; background: #f2b23a; font: 700 20px system-ui; }`;
 
 export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPlaying, reset }) {
@@ -16,7 +17,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   const hud = document.getElementById('hud');
   hud.insertAdjacentHTML('beforeend', `<div id="hurt"></div>
     <div class="bar" id="hp">You<i></i></div><div class="bar" id="mhp" hidden>Monster<i></i></div>
-    <div id="msg"></div><button id="attack">Attack</button><button id="retry" hidden>Try again</button>`);
+    <div id="msg"></div><button id="attack" hidden>Attack</button><button id="use" hidden></button><button id="retry" hidden>Try again</button>`);
   const $ = id => document.getElementById(id);
 
   const mat = color => new THREE.MeshLambertMaterial({ color, flatShading: true });
@@ -50,18 +51,44 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   part(dagger, box(0.035, 0.12, 0.035), mat(0x4a2c17), 0, -0.04, 0);
   camera.add(dagger);
   scene.add(camera);
+  dagger.visible = false;
 
-  const HOME = { x: pathX(16), z: 16 };
+  // The same dagger lies in the chest until it is collected
+  const chest = scene.getObjectByName('chest');
+  const lid = chest.getObjectByName('lid');
+  const loot = dagger.clone();
+  loot.visible = false;
+  loot.position.set(0, 0.76, 0.05);
+  loot.rotation.set(0, 0, Math.PI / 2);
+  loot.scale.setScalar(2);
+  chest.add(loot);
+  let opened = false, armed = false, cool = 0, note = 0;
+  const nearChest = () => Math.hypot(pos.x - chest.position.x, pos.z - chest.position.z) < 2.6;
+
+  function use() {
+    if (!isPlaying() || hp <= 0 || armed || !nearChest()) return;
+    if (!opened) { opened = loot.visible = true; return; }
+    armed = dagger.visible = true;
+    loot.visible = false;
+    $('attack').hidden = false;
+    $('msg').textContent = 'You found the Ancient Dagger!';
+    note = 3;
+    navigator.vibrate?.(60);
+  }
+
+  const HOME = { x: pathX(-20), z: -20 };   // far from the chest
+  const MAX_HP = 200;
   const target = new THREE.Vector2();
   let hp, mhp, state, timer, bite, swing = 0, flash = 0, hurt = 0, walk = 0;
 
   function start() {
-    hp = mhp = 100;
+    hp = 100;
+    mhp = MAX_HP;
     state = 'idle';
     timer = 2;
     bite = hurt = 0;
     monster.position.set(HOME.x, heightAt(HOME.x, HOME.z), HOME.z);
-    monster.rotation.set(0, 0, 0);
+    monster.rotation.set(0, 0, 0, 'YXZ');
     monster.visible = true;
     $('msg').textContent = '';
     $('retry').hidden = true;
@@ -69,12 +96,13 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   }
   function bars() {
     $('hp').lastElementChild.style.transform = `scaleX(${hp / 100})`;
-    $('mhp').lastElementChild.style.transform = `scaleX(${mhp / 100})`;
+    $('mhp').lastElementChild.style.transform = `scaleX(${mhp / MAX_HP})`;
   }
 
   function attack() {
-    if (!isPlaying() || hp <= 0 || swing > 0) return;
-    swing = 0.4;
+    if (!armed || !isPlaying() || hp <= 0 || cool > 0) return;
+    cool = 0.7;
+    swing = 0.3;
     if (mhp <= 0) return;
     const dx = monster.position.x - pos.x, dz = monster.position.z - pos.z;
     const d = Math.hypot(dx, dz), yaw = getYaw();
@@ -83,7 +111,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     mhp -= 25;
     flash = 0.15;
     state = 'chase';
-    bite = Math.max(bite, 0.6);            // a hit makes the monster flinch
+    bite = Math.max(bite, 0.45);            // a hit makes the monster flinch
     monster.position.x += dx / d * 0.7;
     monster.position.z += dz / d * 0.7;
     navigator.vibrate?.(30);
@@ -116,6 +144,12 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     flash = Math.max(0, flash - dt);
     hurt = Math.max(0, hurt - dt * 2);
     timer -= dt;
+    cool = Math.max(0, cool - dt);
+    $('attack').style.opacity = cool > 0 ? 0.45 : 1;
+    if (note > 0 && (note -= dt) <= 0 && hp > 0 && mhp > 0) $('msg').textContent = '';
+    lid.rotation.x += ((opened ? -1.9 : 0) - lid.rotation.x) * Math.min(1, dt * 6);
+    $('use').hidden = armed || hp <= 0 || !nearChest();
+    $('use').textContent = (opened ? 'Take dagger' : 'Open chest') + (matchMedia('(pointer: fine)').matches ? ' (E)' : '');
     const m = monster.position;
     const d = Math.hypot(pos.x - m.x, pos.z - m.z);
 
@@ -123,17 +157,17 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
       monster.rotation.z = Math.min(Math.PI / 2, monster.rotation.z + dt * 4);
       if (timer <= 0) { monster.visible = false; $('msg').textContent = ''; }
     } else if (hp > 0) {
-      if (d < 12) state = 'chase';
-      else if (state === 'chase' && d > 20) { state = 'idle'; timer = 2; }
+      if (d < 18) state = 'chase';
+      else if (state === 'chase' && d > 26) { state = 'idle'; timer = 2; }
 
       if (state === 'chase') {
-        if (d > 1.5) { moveTo(pos.x, pos.z, 3.2, dt); bite = Math.max(bite, 0.4); }
+        if (d > 1.7) { moveTo(pos.x, pos.z, 4.2, dt); bite = Math.max(bite, 0.55); }   // wind-up before a bite
         else {
           monster.rotation.y = Math.atan2(pos.x - m.x, pos.z - m.z);
           bite -= dt;
           if (bite <= 0) {
-            bite = 1.3;
-            hp = Math.max(0, hp - 15);
+            bite = 1.1;
+            hp = Math.max(0, hp - 20);
             hurt = 1;
             navigator.vibrate?.(120);
             bars();
@@ -155,18 +189,23 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     }
 
     // Animation and feedback
-    const moving = state === 'walk' || (state === 'chase' && d > 1.5);
+    const moving = state === 'walk' || (state === 'chase' && d > 1.7);
     legs.forEach((leg, i) => { leg.rotation.x = moving ? Math.sin(walk + (i === 1 || i === 2 ? Math.PI : 0)) * 0.6 : 0; });
     m.y = heightAt(m.x, m.z) + (state === 'idle' ? Math.sin(performance.now() / 350) * 0.03 : 0);
-    skin.emissive.setHex(flash > 0 ? 0xffffff : 0);
-    const s = Math.sin(swing / 0.4 * Math.PI);
+    // Red glow and a lean backwards warn that a bite is coming
+    const warn = state === 'chase' && d <= 1.7 && bite < 0.5 && hp > 0;
+    if (state !== 'dead') monster.rotation.x = warn ? -0.35 : 0;
+    skin.emissive.setHex(flash > 0 ? 0xffffff : warn ? 0x881100 : 0);
+    const s = Math.sin(swing / 0.3 * Math.PI);
     dagger.position.set(Math.min(0.32, camera.aspect * 0.3) - s * 0.15, -0.25, -0.6 - s * 0.25);
     dagger.rotation.set(-0.3 - s * 1.2, 0, 0.3 + s * 0.5);
-    $('mhp').hidden = state === 'dead' || (state !== 'chase' && d > 14);
+    $('mhp').hidden = state === 'dead' || (state !== 'chase' && d > 18);
     $('hurt').style.opacity = hurt;
   }
 
   $('attack').addEventListener('pointerdown', attack);
+  $('use').addEventListener('click', use);
+  addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) use(); });
   $('retry').addEventListener('click', () => { reset(); start(); });
   addEventListener('keydown', e => { if (e.code === 'KeyF' && !e.repeat) attack(); });
   addEventListener('mousedown', e => {
