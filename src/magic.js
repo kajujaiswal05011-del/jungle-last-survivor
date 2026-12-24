@@ -94,7 +94,12 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     book.visible = beam.visible = false;
     hud.classList.add('ritual');
   }
+  function unlock() {
+    book.visible = beam.visible = false;
+    awaken();
+  }
   function awaken() {
+    dispatchEvent(new CustomEvent('sfx', { detail: 'pickup' }));
     ritual = null;
     unlocked = true;
     bar.hidden = false;
@@ -209,6 +214,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
 
   // Step 2: release the spell
   function release(spell) {
+    dispatchEvent(new CustomEvent('sfx', { detail: 'spell' }));
     if (spell.name === 'Bolt') {
       if (!combat.alive) return;
       const end = chestOfMonster(), sky = end.clone().setY(end.y + 9);
@@ -379,5 +385,5 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     shots = [];
   }
 
-  return { update, reset, get busy() { return ritual !== null; } };
+  return { update, reset, unlock, get unlocked() { return unlocked; }, get busy() { return ritual !== null; } };
 }
