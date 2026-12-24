@@ -69,6 +69,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     if (!isPlaying() || hp <= 0 || armed || !nearChest()) return;
     if (!opened) { opened = loot.visible = true; return; }
     armed = dagger.visible = true;
+    dispatchEvent(new CustomEvent('sfx', { detail: 'pickup' }));
     loot.visible = false;
     $('attack').hidden = false;
     $('msg').textContent = 'You found the Ancient Dagger!';
@@ -77,7 +78,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   }
 
   const HOME = { x: pathX(-20), z: -20 };   // far from the chest
-  const MAX_HP = 200;
+  let MAX_HP = 200, wave = 0;   // wave stays 0 in story mode
   const target = new THREE.Vector2();
   let hp, mhp, state, timer, bite, swing = 0, flash = 0, hurt = 0, walk = 0, slowed = 0;
 
@@ -103,6 +104,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     if (!armed || !isPlaying() || hp <= 0 || cool > 0) return;
     cool = 0.7;
     swing = 0.3;
+    dispatchEvent(new CustomEvent('sfx', { detail: 'attack' }));
     if (mhp <= 0) return;
     const dx = monster.position.x - pos.x, dz = monster.position.z - pos.z;
     const d = Math.hypot(dx, dz), yaw = getYaw();
@@ -163,7 +165,8 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
 
     if (state === 'dead') {
       monster.rotation.z = Math.min(Math.PI / 2, monster.rotation.z + dt * 4);
-      if (timer <= 0) { monster.visible = false; $('msg').textContent = ''; }
+      if (timer <= 0 && wave) nextWave(wave + 1);
+      else if (timer <= 0) { monster.visible = false; $('msg').textContent = ''; }
     } else if (hp > 0) {
       if (d < 18) state = 'chase';
       else if (state === 'chase' && d > 26) { state = 'idle'; timer = 2; }
@@ -214,7 +217,22 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   $('attack').addEventListener('pointerdown', attack);
   $('use').addEventListener('click', use);
   addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) use(); });
-  $('retry').addEventListener('click', () => { reset(); start(); });
+  function nextWave(n) {
+    wave = n;
+    MAX_HP = 200 + (n - 1) * 50;
+    start();
+    $('msg').textContent = `Survival: wave ${n}`;
+    note = 3;
+  }
+  // Restore saved story progress
+  function load(s) {
+    opened = !!s.opened;
+    armed = dagger.visible = !!s.armed;
+    loot.visible = opened && !armed;
+    $('attack').hidden = !armed;
+    if (s.slain) { mhp = 0; state = 'dead'; timer = 0; bars(); }
+  }
+  $('retry').addEventListener('click', () => { reset(); if (wave) nextWave(1); else start(); });
   addEventListener('keydown', e => { if (e.code === 'KeyF' && !e.repeat) attack(); });
   addEventListener('mousedown', e => {
     if (e.button === 0 && document.pointerLockElement === canvas) attack();
@@ -222,7 +240,9 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
 
   start();
   return {
-    update, damage, monster,
+    update, damage, monster, load, dagger, loot,
+    state: () => ({ opened, armed, slain: mhp <= 0 }),
+    survive: () => nextWave(1),
     slow: seconds => { slowed = seconds; },
     get alive() { return mhp > 0; },
     get dead() { return hp <= 0; }
