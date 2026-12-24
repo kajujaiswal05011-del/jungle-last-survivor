@@ -3,11 +3,12 @@ import * as THREE from 'three';
 export const LIMIT = 50;
 export const pathX = z => Math.sin(z * 0.08) * 5;
 const CAMP = { x: 14, z: 12, r: 11 };   // crash-site clearing
+export const ALTAR = { x: -32, z: -34 };   // hidden deep in the jungle
 const ramp = d => THREE.MathUtils.smoothstep(d, 0, 9);
 
 // Ground height at any point. Flat on the path and clearing, hills elsewhere.
 export function heightAt(x, z) {
-  const flat = Math.min(ramp(Math.abs(x - pathX(z)) - 2), ramp(Math.hypot(x - CAMP.x, z - CAMP.z) - CAMP.r));
+  const flat = Math.min(ramp(Math.abs(x - pathX(z)) - 2), ramp(Math.hypot(x - CAMP.x, z - CAMP.z) - CAMP.r), ramp(Math.hypot(x - ALTAR.x, z - ALTAR.z) - 5));
   const hills = Math.sin(x * 0.13) * Math.cos(z * 0.11) * 1.8 + Math.sin((x + z) * 0.23) * 0.4;
   const rim = Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - LIMIT) * 0.5;
   return hills * flat + rim;
@@ -45,7 +46,8 @@ export function buildWorld(scene, lowPower) {
     const list = [];
     while (list.length < count) {
       const x = rand() * 116 - 58, z = rand() * 116 - 58;
-      if (Math.abs(x - pathX(z)) > gap && Math.hypot(x - CAMP.x, z - CAMP.z) > CAMP.r + gap - 2)
+      if (Math.abs(x - pathX(z)) > gap && Math.hypot(x - CAMP.x, z - CAMP.z) > CAMP.r + gap - 2
+          && Math.hypot(x - ALTAR.x, z - ALTAR.z) > 4 + gap)
         list.push({ x, z, s: min + rand() * (max - min) });
     }
     return list;
