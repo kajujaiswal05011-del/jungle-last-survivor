@@ -32,7 +32,7 @@ paintRun();
 run.addEventListener('pointerdown', () => { if (!tired) runOn = !runOn; paintRun(); });
 if (touch) $('hud').append(run);
 
-const jump = () => { if (playing && pos.y === 0) vy = 6; };
+const jump = () => { if (playing && !magic.busy && pos.y === 0) vy = 6; };
 function look(dx, dy, speed) {
   yaw -= dx * speed;
   pitch = THREE.MathUtils.clamp(pitch - dy * speed, -1.4, 1.4);
@@ -40,7 +40,7 @@ function look(dx, dy, speed) {
 const combat = createCombat({
   scene, camera, canvas, pos, solids,
   getYaw: () => yaw,
-  isPlaying: () => playing,
+  isPlaying: () => playing && !magic.busy,   // no attacking during the ritual
   reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); setStamina(100); magic.reset(); }
 });
 const magic = createMagic({ scene, camera, pos, solids, combat, isPlaying: () => playing });
@@ -170,8 +170,11 @@ renderer.setAnimationLoop(now => {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   if (playing) {
-    if (!combat.dead) update(dt);
-    combat.update(dt);
+    if (magic.busy) vel.set(0, 0);
+    else {
+      if (!combat.dead) update(dt);
+      combat.update(dt);   // the monster waits during the ritual
+    }
     magic.update(dt);
   }
   camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
