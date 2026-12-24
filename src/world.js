@@ -118,7 +118,10 @@ export function buildWorld(scene, lowPower) {
   scene.add(chest);
   const lid = new THREE.CylinderGeometry(0.45, 0.45, 1.4, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, 0, 0.45);
   part(chest, box(1.4, 0.7, 0.9), 0x7a4a22, 0, 0.35, 0);
-  part(chest, lid, 0x8c5828, 0, 0.7, -0.45).name = 'lid';
+  const top = part(chest, lid, 0x8c5828, 0, 0.7, -0.45);   // pivot = rear hinge
+  top.name = 'lid';
+  top.material = new THREE.MeshLambertMaterial({ color: 0x8c5828, flatShading: true, side: THREE.DoubleSide });
+  part(top, box(1.4, 0.05, 0.9), 0x5a3418, 0, 0.025, 0.45);   // closes the underside of the lid
   for (const x of [-0.5, 0.5]) part(chest, box(0.12, 0.74, 0.94), 0xe0ad35, x, 0.36, 0);
   part(chest, box(0.22, 0.28, 0.08), 0xe0ad35, 0, 0.62, 0.48);
   solids.push({ x: chest.position.x, z: chest.position.z, r: 0.75 });
