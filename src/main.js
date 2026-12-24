@@ -3,6 +3,7 @@ import './style.css';
 import { buildWorld, heightAt, pathX, LIMIT } from './world.js';
 import { createCombat } from './combat.js';
 import { createMagic } from './magic.js';
+import { createGfx } from './gfx.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -11,7 +12,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: !touch });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 80);
+const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 220);
 camera.rotation.order = 'YXZ';
 const solids = buildWorld(scene, touch);
 
@@ -44,6 +45,7 @@ const combat = createCombat({
   reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); setStamina(100); magic.reset(); }
 });
 const magic = createMagic({ scene, camera, pos, solids, combat, isPlaying: () => playing });
+const gfx = createGfx({ renderer, scene, camera, pos, monster: combat.monster, touch });
 // Stamina bar, under the health bar
 let stamina = 100, tired = false;
 $('hud').insertAdjacentHTML('beforeend', '<div class="bar" style="left:14px;top:calc(56px + env(safe-area-inset-top))">Stamina<i></i></div>');
@@ -179,5 +181,6 @@ renderer.setAnimationLoop(now => {
   }
   camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
   camera.rotation.set(pitch, yaw, 0);
+  gfx.update(dt);
   renderer.render(scene, camera);
 });
