@@ -20,6 +20,17 @@ let yaw = 0, pitch = 0, vy = 0, playing = false;
 const keys = {};
 const stick = { x: 0, y: 0, id: null };
 
+// Running: hold Shift on PC, or tap the Run button on a phone to switch it on and off
+let runOn = false;
+const vel = new THREE.Vector2();
+const run = document.createElement('button');
+run.textContent = 'Run';
+run.style.cssText = 'position:fixed;right:calc(128px + env(safe-area-inset-right));bottom:calc(36px + env(safe-area-inset-bottom));width:68px;height:68px;border-radius:50%;border:2px solid #fff7;color:#fff;font-size:16px;touch-action:none';
+const paintRun = () => { run.style.background = runOn ? '#c98a14' : '#0005'; };
+paintRun();
+run.addEventListener('pointerdown', () => { runOn = !runOn; paintRun(); });
+if (touch) $('hud').append(run);
+
 const jump = () => { if (playing && pos.y === 0) vy = 6; };
 function look(dx, dy, speed) {
   yaw -= dx * speed;
@@ -29,7 +40,7 @@ const combat = createCombat({
   scene, camera, canvas, pos, solids,
   getYaw: () => yaw,
   isPlaying: () => playing,
-  reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; }
+  reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); }
 });
 function lock() {
   if (!touch) canvas.requestPointerLock()?.catch(() => {});
@@ -104,9 +115,12 @@ function update(dt) {
   let x = stick.x + (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   let f = -stick.y + (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const len = Math.max(1, Math.hypot(x, f));
-  const step = 5 * dt / len;
-  pos.x += (-Math.sin(yaw) * f + Math.cos(yaw) * x) * step;
-  pos.z += (-Math.cos(yaw) * f - Math.sin(yaw) * x) * step;
+  const speed = (runOn || keys.ShiftLeft || keys.ShiftRight ? 8 : 5) / len;
+  const ease = 1 - Math.exp(-10 * dt);   // smooth speeding up and slowing down
+  vel.x += ((-Math.sin(yaw) * f + Math.cos(yaw) * x) * speed - vel.x) * ease;
+  vel.y += ((-Math.cos(yaw) * f - Math.sin(yaw) * x) * speed - vel.y) * ease;
+  pos.x += vel.x * dt;
+  pos.z += vel.y * dt;
 
   // Push the player out of trees and rocks
   for (const s of solids) {
