@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
+import { buildWorld, heightAt, pathX, LIMIT } from './world.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -8,66 +9,9 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: !touch });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fc9b0);
-scene.fog = new THREE.Fog(0x9fc9b0, 15, 70);
-const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 80);
 camera.rotation.order = 'YXZ';
-scene.add(new THREE.HemisphereLight(0xeaffd8, 0x35462a, 2));
-const sun = new THREE.DirectionalLight(0xfff0c0, 1.5);
-sun.position.set(10, 20, 5);
-scene.add(sun);
-
-const mat = color => new THREE.MeshLambertMaterial({ color, flatShading: true });
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), mat(0x3f6b32));
-ground.rotation.x = -Math.PI / 2;
-scene.add(ground);
-
-// Fixed "random" numbers, so the jungle is the same on every visit
-let seed = 7;
-const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-const pathX = z => Math.sin(z * 0.08) * 5;
-const LIMIT = 50;           // edge of the play area
-const solids = [];          // things the player cannot walk through
-
-const dummy = new THREE.Object3D();
-function many(geometry, color, items) {
-  const mesh = new THREE.InstancedMesh(geometry, mat(color), items.length);
-  items.forEach((it, i) => {
-    dummy.position.set(it.x, it.y * it.s, it.z);
-    dummy.scale.setScalar(it.s);
-    dummy.rotation.y = it.x * 3;
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-  });
-  scene.add(mesh);
-}
-
-function scatter(count, gap, y, min, max) {
-  const list = [];
-  while (list.length < count) {
-    const x = rand() * 110 - 55, z = rand() * 110 - 55;
-    if (Math.abs(x - pathX(z)) > gap) list.push({ x, z, y, s: min + rand() * (max - min) });
-  }
-  return list;
-}
-
-const trees = scatter(260, 3.5, 0, 0.8, 1.4);
-many(new THREE.CylinderGeometry(0.25, 0.4, 4, 6).translate(0, 2, 0), 0x6b4a2b, trees);
-many(new THREE.ConeGeometry(2, 3, 7).translate(0, 4.5, 0), 0x24572e, trees);
-many(new THREE.ConeGeometry(1.4, 2.5, 7).translate(0, 6, 0), 0x2f7038, trees);
-trees.forEach(t => solids.push({ x: t.x, z: t.z, r: 0.4 * t.s }));
-
-const rocks = scatter(60, 2.5, 0.2, 0.4, 1.1);
-many(new THREE.DodecahedronGeometry(0.8), 0x7d8278, rocks);
-rocks.forEach(t => solids.push({ x: t.x, z: t.z, r: 0.7 * t.s }));
-
-many(new THREE.ConeGeometry(0.15, 0.6, 3), 0x69a83f, scatter(touch ? 900 : 1800, 1.8, 0.3, 0.6, 1.4));
-
-// Walking path
-const tile = new THREE.CircleGeometry(1.6, 8).rotateX(-Math.PI / 2);
-const path = [];
-for (let z = -55; z <= 55; z += 1.2) path.push({ x: pathX(z), y: 0.02, z, s: 1 });
-many(tile, 0xa98a57, path);
+const solids = buildWorld(scene, touch);
 
 // Player
 const pos = new THREE.Vector3(pathX(40), 0, 40);
@@ -187,7 +131,7 @@ renderer.setAnimationLoop(now => {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   if (playing) update(dt);
-  camera.position.set(pos.x, pos.y + 1.7, pos.z);
+  camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
   camera.rotation.set(pitch, yaw, 0);
   renderer.render(scene, camera);
 });
