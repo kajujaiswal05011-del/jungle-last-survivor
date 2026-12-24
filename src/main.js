@@ -28,7 +28,7 @@ run.textContent = 'Run';
 run.style.cssText = 'position:fixed;right:calc(128px + env(safe-area-inset-right));bottom:calc(36px + env(safe-area-inset-bottom));width:68px;height:68px;border-radius:50%;border:2px solid #fff7;color:#fff;font-size:16px;touch-action:none';
 const paintRun = () => { run.style.background = runOn ? '#c98a14' : '#0005'; };
 paintRun();
-run.addEventListener('pointerdown', () => { runOn = !runOn; paintRun(); });
+run.addEventListener('pointerdown', () => { if (!tired) runOn = !runOn; paintRun(); });
 if (touch) $('hud').append(run);
 
 const jump = () => { if (playing && pos.y === 0) vy = 6; };
@@ -40,8 +40,22 @@ const combat = createCombat({
   scene, camera, canvas, pos, solids,
   getYaw: () => yaw,
   isPlaying: () => playing,
-  reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); }
+  reset: () => { pos.set(pathX(40), 0, 40); yaw = pitch = vy = 0; vel.set(0, 0); runOn = false; paintRun(); setStamina(100); }
 });
+// Stamina bar, under the health bar
+let stamina = 100, tired = false;
+$('hud').insertAdjacentHTML('beforeend', '<div class="bar" style="left:14px;top:calc(56px + env(safe-area-inset-top))">Stamina<i></i></div>');
+const staminaFill = $('hud').lastElementChild.lastElementChild;
+function setStamina(value) {
+  stamina = THREE.MathUtils.clamp(value, 0, 100);
+  if (stamina === 0) { tired = true; runOn = false; paintRun(); }
+  if (stamina >= 25) tired = false;
+  staminaFill.style.transform = `scaleX(${stamina / 100})`;
+  staminaFill.style.background = tired ? '#888' : '#3fb6e8';
+  run.style.opacity = tired ? 0.4 : 1;
+}
+setStamina(100);
+
 function lock() {
   if (!touch) canvas.requestPointerLock()?.catch(() => {});
 }
@@ -115,7 +129,9 @@ function update(dt) {
   let x = stick.x + (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   let f = -stick.y + (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const len = Math.max(1, Math.hypot(x, f));
-  const speed = (runOn || keys.ShiftLeft || keys.ShiftRight ? 8 : 5) / len;
+  const running = !tired && (runOn || keys.ShiftLeft || keys.ShiftRight) && Math.hypot(x, f) > 0.1;
+  setStamina(stamina + (running ? -22 : 14) * dt);   // about 4.5 s of running, 7 s to refill
+  const speed = (running ? 8 : 5) / len;
   const ease = 1 - Math.exp(-10 * dt);   // smooth speeding up and slowing down
   vel.x += ((-Math.sin(yaw) * f + Math.cos(yaw) * x) * speed - vel.x) * ease;
   vel.y += ((-Math.cos(yaw) * f - Math.sin(yaw) * x) * speed - vel.y) * ease;
