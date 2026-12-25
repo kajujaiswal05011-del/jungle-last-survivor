@@ -65,6 +65,8 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   const beam = part(altar, new THREE.CylinderGeometry(0.25, 0.25, 30, 6, 1, true),
     new THREE.MeshBasicMaterial({ color: 0x4dffe0, transparent: true, opacity: 0.25, depthWrite: false, fog: false }), 0, 16, 0);
 
+  const sound = detail => dispatchEvent(new CustomEvent('sfx', { detail }));
+  let humTime = 4;
   const dagger = camera.children[0];
   const fx = createFx(scene, camera);
   const veil = add('<div id="veil"></div>');
@@ -90,6 +92,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   function collect() {
     if (!isPlaying() || combat.dead || unlocked || ritual !== null || !near()) return;
     ritual = 0;
+    sound('ritual');
     casting = null;
     book.visible = beam.visible = false;
     hud.classList.add('ritual');
@@ -99,7 +102,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     awaken();
   }
   function awaken() {
-    dispatchEvent(new CustomEvent('sfx', { detail: 'pickup' }));
+    sound('unlock');
     ritual = null;
     unlocked = true;
     bar.hidden = false;
@@ -142,6 +145,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     light.intensity = power;
   }
   function impact(point, name, color) {
+    sound('impact-' + name);
     const flare = sprite(color, 2);
     flare.position.copy(point);
     effect(flare, 0.4, 9);
@@ -188,12 +192,14 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   // Step 1: check and pay, then start the hand sign
   function cast(spell) {
     if (!unlocked || !isPlaying() || combat.dead || casting || spell.wait > 0) return;
-    if (energy < spell.cost) return say('Not enough magic energy', 1.2);
+    if (energy < spell.cost) return sound('lowmana'), say('Not enough magic energy', 1.2);
     if (spell.name === 'Bolt') {
       const a = aim();
       if (!a.aimed || a.distance > 18) return say('No target for lightning', 1.2);
     }
     energy -= spell.cost;
+    sound('charge-' + spell.name);
+    if (energy < 25) setTimeout(() => sound('lowmana'), 1800);
     spell.wait = spell.cooldown;
     casting = { spell, t: 0, time: spell.name === 'Bolt' ? 1.1 : 0.8, done: false };
   }
@@ -214,7 +220,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
 
   // Step 2: release the spell
   function release(spell) {
-    dispatchEvent(new CustomEvent('sfx', { detail: 'spell' }));
+    sound('launch-' + spell.name);
     if (spell.name === 'Bolt') {
       if (!combat.alive) return;
       const end = chestOfMonster(), sky = end.clone().setY(end.y + 9);
@@ -314,6 +320,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     if (ritual !== null) animateRitual(dt);
     else if (casting) { if (combat.dead) { casting = null; fx.pose('rest'); } else animateCast(dt); }
     fx.update(dt);
+    if (unlocked && (humTime -= dt) <= 0) { humTime = 7; sound('hum'); }
     light.intensity = Math.max(0, light.intensity - dt * 90);
     lowered += ((casting || ritual !== null ? 1 : 0) - lowered) * Math.min(1, dt * 12);
     dagger.position.y -= lowered * 0.5;   // put the dagger away while casting
