@@ -21,7 +21,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 420);
 camera.rotation.order = 'YXZ';
 const solids = buildWorld(scene, touch);
-buildStructures(scene, solids);   // temple and ruins; before models and gfx, so they get shadows
+const temple = buildStructures(scene, solids);   // temple and ruins; before models and gfx, so they get shadows
 
 // Player
 const pos = new THREE.Vector3(pathX(40), 0, 40);
@@ -179,6 +179,7 @@ renderer.setAnimationLoop(now => {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   if (playing && !ui.paused) {
+    temple.update(dt, combat.shieldUnlocked);   // hidden door; before the player moves
     if (magic.busy) vel.set(0, 0);
     else {
       if (!combat.dead) update(dt);
