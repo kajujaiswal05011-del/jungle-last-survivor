@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createGroundMaterial, groundWeights } from './ground.js';
-import { createGrass } from './vegetation.js';
+import { createGrass, createBushes } from './vegetation.js';
 
 export const LIMIT = 95;
 import { createSolids } from './collision.js';
@@ -174,7 +174,11 @@ export function buildWorld(scene, lowPower) {
   many(new THREE.DodecahedronGeometry(0.8).translate(0, 0.3, 0), 0x777d74, rocks);
   block(rocks, 0.7);
 
-  many(new THREE.IcosahedronGeometry(0.8, 0).scale(1, 0.7, 1).translate(0, 0.4, 0), 0x4d8a34, grow(scatter(260, 2.5, 0.5, 1.2), 320, 0.5, 1.2), null, false, 0);
+  // Each map chunk gets one bush shape, so no extra draw calls are added
+  const bushes = createBushes(lowPower);
+  const bushList = grow(scatter(260, 2.5, 0.5, 1.2), 320, 0.5, 1.2);
+  bushes.geometries.forEach((geometry, k) => many(geometry, 0,
+    bushList.filter(b => ((Math.floor(b.x / 30) + Math.floor(b.z / 30)) & 1) === k), bushes.material, false, 0));
   const grass = createGrass(lowPower);
   many(grass.geometry, 0, grow(scatter(lowPower ? 2600 : 3800, 1.7, 0.6, 1.4), lowPower ? 2500 : 4500, 0.6, 1.4), grass.material, true);
 
