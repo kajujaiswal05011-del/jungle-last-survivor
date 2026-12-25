@@ -97,6 +97,18 @@ const SOUNDS = {
     chime([784, 988, 1175, 1568, 1976], 0.35, 1.4, 0.08, 0.3);
     noise(3000, 8000, 2.5, 0.06, 'highpass', 0.5);
   },
+  // Temple awakening: deep boom, rising choir, then a bright wave
+  awaken: () => {
+    SOUNDS.crystal();
+    tone(60, 30, 2, 0.35);
+    for (const f of [131, 196, 262, 330]) tone(f, f * 1.5, 4.5, 0.05, 'triangle', 0.3);
+    noise(200, 5000, 1.6, 0.2, 'bandpass', 0.8);
+    chime([1047, 1319, 1568, 2093], 0.12, 1.8, 0.07, 2.4);
+  },
+  // Ancient Shield: raise, block and fade
+  shield: () => { tone(180, 540, 0.5, 0.14, 'triangle'); chime([659, 988, 1319], 0.06, 0.8, 0.07); noise(800, 4000, 0.5, 0.1); },
+  block: () => { tone(1200, 500, 0.25, 0.2, 'triangle'); noise(5000, 2000, 0.12, 0.25, 'highpass'); },
+  shieldend: () => chime([988, 659, 440], 0.1, 0.35, 0.07),
   // Ruins inscription: grinding stone, then a low call
   inscription: () => {
     noise(300, 60, 2.5, 0.5, 'lowpass');
