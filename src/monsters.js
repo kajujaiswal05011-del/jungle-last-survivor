@@ -1,6 +1,71 @@
 import * as THREE from 'three';
 import { heightAt, LIMIT } from './world.js';
 
+function createStunEffects(scene) {
+  const make = (geometry, material) => {
+    const m = new THREE.Mesh(geometry, material);
+    m.visible = false;
+    scene.add(m);
+    return m;
+  };
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2, r = i % 2 ? 0.08 : 0.19;
+    shape[i ? 'lineTo' : 'moveTo'](Math.sin(a) * r, Math.cos(a) * r);
+  }
+  const starGeo = new THREE.ShapeGeometry(shape), puffGeo = new THREE.IcosahedronGeometry(0.22, 0), dotGeo = new THREE.OctahedronGeometry(0.06);
+  const yellow = new THREE.MeshBasicMaterial({ color: 0xffe23a, side: THREE.DoubleSide });
+  const dustMat = new THREE.MeshBasicMaterial({ color: 0xb59a6c, transparent: true, depthWrite: false });
+  const swirlMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+  const stars = Array.from({ length: 5 }, () => make(starGeo, yellow));
+  const dust = Array.from({ length: 30 }, () => Object.assign(make(puffGeo, dustMat), { velocity: new THREE.Vector3() }));
+  const swirl = Array.from({ length: 24 }, () => make(dotGeo, swirlMat));
+  // The Low preset has the shortest fog and High the longest
+  const quality = () => scene.fog.far < 55 ? [3, 8, 0] : scene.fog.far < 70 ? [5, 18, 12] : [5, 30, 24];
+  let dustTime = 0, time = 0;
+
+  return {
+    burst(point) {
+      const count = quality()[1];
+      dustTime = 1.2;
+      dust.forEach((d, i) => {
+        d.visible = i < count;
+        const a = i * 2.4, speed = 2 + Math.random() * 4;
+        d.position.set(point.x, point.y + 0.3, point.z);
+        d.velocity.set(Math.cos(a) * speed, 0.5 + Math.random() * 3, Math.sin(a) * speed);
+      });
+    },
+    update(dt, stunned, head) {
+      time += dt;
+      dustTime = Math.max(0, dustTime - dt);
+      dustMat.opacity = Math.min(0.8, dustTime);
+      for (const d of dust) {
+        if (dustTime === 0) d.visible = false;
+        if (!d.visible) continue;
+        d.velocity.multiplyScalar(1 - dt * 2.5);
+        d.position.addScaledVector(d.velocity, dt);
+        d.scale.setScalar(1 + (1.2 - dustTime) * 2.5);
+      }
+      const [starCount, , swirlCount] = quality();
+      stars.forEach((star, i) => {
+        star.visible = stunned && i < starCount;
+        const a = time * 4 + i / starCount * Math.PI * 2;
+        star.position.set(head.x + Math.cos(a) * 0.65, head.y + 0.75 + Math.sin(a * 2) * 0.1, head.z + Math.sin(a) * 0.65);
+        star.rotation.set(0, -a, time * 5);
+      });
+      swirl.forEach((dot, i) => {
+        dot.visible = stunned && i < swirlCount;
+        const k = (time * 0.7 + i / swirlCount) % 1, a = k * 12 + i;
+        dot.position.set(head.x + Math.cos(a) * (0.9 - k * 0.6), head.y - 0.5 + k * 1.3, head.z + Math.sin(a) * (0.9 - k * 0.6));
+      });
+    },
+    clear() {
+      dustTime = 0;
+      [...stars, ...dust, ...swirl].forEach(m => { m.visible = false; });
+    }
+  };
+}
+
 // Every enemy offers the same things, so the dagger and spells work on all of them:
 // name, radius, root, hp, maxHp, alive, engaged, center(), damage(), slow(), push()
 export function createThornback({ scene, pos, solids, hitPlayer, cry, onDeath }) {
@@ -32,6 +97,7 @@ export function createThornback({ scene, pos, solids, hitPlayer, cry, onDeath })
   const legs = [[-0.42, 0.65], [0.42, 0.65], [-0.42, -0.65], [0.42, -0.65]].map(([x, z]) =>
     part(new THREE.BoxGeometry(0.26, 0.62, 0.3).translate(0, -0.3, 0), dark, x, 0.62, z));
   scene.add(root);
+  const effects = createStunEffects(scene);
 
   const HOME = { x: 20, z: -18 };
   const heading = new THREE.Vector2(), goal = new THREE.Vector2();
@@ -47,6 +113,7 @@ export function createThornback({ scene, pos, solids, hitPlayer, cry, onDeath })
     root.position.set(HOME.x, heightAt(HOME.x, HOME.z), HOME.z);
     root.rotation.set(0, 0, 0, 'YXZ');
     root.visible = active;
+    effects.clear();
   }
   const face = (x, z) => { root.rotation.y = Math.atan2(x - root.position.x, z - root.position.z); };
 
@@ -86,7 +153,7 @@ export function createThornback({ scene, pos, solids, hitPlayer, cry, onDeath })
     } else if (!playerAlive) {
       if (state !== 'idle') set('idle', 2);
     } else if (state === 'idle' || state === 'walk') {
-      if (d < 15) { set('chase'); cry('snort', p); }
+      if (d < 18) { set('chase'); cry('snort', p); }
       else if (state === 'idle' && timer <= 0) {
         goal.set(HOME.x + Math.random() * 10 - 5, HOME.z + Math.random() * 10 - 5);
         set('walk', 5);
@@ -95,28 +162,38 @@ export function createThornback({ scene, pos, solids, hitPlayer, cry, onDeath })
         if (timer <= 0 || Math.hypot(goal.x - p.x, goal.y - p.z) < 0.8) set('idle', 2.5);
       }
     } else if (state === 'chase') {
-      if (d > 24) set('idle', 2);
-      else if (cooldown <= 0 && d > 4 && d < 12) { set('windup', 1); cry('snort', p); }
-      else if (d > 2) { towards(pos.x, pos.z, 3, dt); bite = 0.6; }
+      if (d > 30) set('idle', 2);
+      else if (cooldown <= 0 && d > 3.5 && d < 15) { set('windup', 0.65); cry('snort', p); }
+      else if (d > 2) { towards(pos.x, pos.z, 4.3, dt); bite = 0.4; }
       else {
         face(pos.x, pos.z);
-        if ((bite -= slowed > 0 ? dt * 0.5 : dt) <= 0) { bite = 1.4; hitPlayer(12); }
+        if ((bite -= slowed > 0 ? dt * 0.5 : dt) <= 0) { bite = 1.15; hitPlayer(15); }
       }
     } else if (state === 'windup') {
       face(pos.x, pos.z);
       if (timer <= 0) {
         heading.set(pos.x - p.x, pos.z - p.z).normalize();   // direction is now fixed: sidestep!
         struck = false;
-        set('charge', 1.3);
+        set('charge', 1.2);
         cry('charge', p);
       }
     } else if (state === 'charge') {
-      const blocked = move(heading.x, heading.y, 10, dt);
-      if (!struck && d < 1.7 && pos.y < 1) { struck = true; hitPlayer(25); }
-      if (blocked) { set('recover', 2.2); cry('squeal', p); }   // crashed: a good time to attack
-      else if (timer <= 0) set('recover', 1.3);
+      if (d > 4) {   // steers slightly towards you until it gets close
+        const wanted = Math.atan2(pos.x - p.x, pos.z - p.z), now = Math.atan2(heading.x, heading.y);
+        const turn = Math.atan2(Math.sin(wanted - now), Math.cos(wanted - now));
+        const angle = now + THREE.MathUtils.clamp(turn, -0.8 * dt, 0.8 * dt);
+        heading.set(Math.sin(angle), Math.cos(angle));
+        root.rotation.y = angle;
+      }
+      const blocked = move(heading.x, heading.y, 13, dt);
+      if (!struck && d < 1.7 && pos.y < 0.8) { struck = true; hitPlayer(30); }
+      if (blocked && timer < 1.05) {   // crashed: a good time to attack
+        set('stunned', 2.5);
+        effects.burst(p);
+        cry('squeal', p);
+      } else if (timer <= 0) set('recover', 0.8);
     } else if (timer <= 0) {
-      cooldown = 4;
+      cooldown = 2.5;
       set('chase');
     }
 
@@ -127,7 +204,14 @@ export function createThornback({ scene, pos, solids, hitPlayer, cry, onDeath })
     if (state === 'windup') legs[0].rotation.x = Math.sin(timer * 18) * 0.8;   // pawing the ground
     if (state !== 'dead') root.rotation.x = state === 'windup' ? 0.22 : state === 'recover' ? 0.12 : 0;
     if (moving && Math.floor(walk / 3) !== stride) { stride = Math.floor(walk / 3); cry('step', p); }
+    const stunned = state === 'stunned';
+    if (state !== 'dead') root.rotation.z = stunned ? Math.sin(timer * 7) * 0.16 : 0;
+    if (stunned) {
+      root.rotation.x = 0.2 + Math.sin(timer * 5) * 0.06;
+      legs.forEach((leg, i) => { leg.rotation.x = i < 2 ? -0.55 : 0.55; });   // legs splayed
+    }
     p.y = heightAt(p.x, p.z);
+    effects.update(dt, stunned, new THREE.Vector3(p.x + Math.sin(root.rotation.y) * 1.1, p.y + 0.9, p.z + Math.cos(root.rotation.y) * 1.1));
     const tint = flash > 0 ? 0xffffff : state === 'windup' ? 0x991100 : slowed > 0 ? 0x1166aa : 0;
     hide.emissive.setHex(tint);
     if (state !== 'dead') root.visible = d < 75;
@@ -155,7 +239,7 @@ export function createThornback({ scene, pos, solids, hitPlayer, cry, onDeath })
     },
     slow: seconds => { slowed = seconds; },
     push(x, z) { root.position.x += x * 0.3; root.position.z += z * 0.3; },
-    setActive(on) { active = on; root.visible = on; },
+    setActive(on) { active = on; root.visible = on; effects.clear(); },
     kill() { hp = 0; set('dead', 0); root.visible = false; },
     reset, update
   };
