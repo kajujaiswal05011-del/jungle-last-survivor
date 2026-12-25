@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createGroundMaterial, groundWeights } from './ground.js';
+import { createGrass } from './vegetation.js';
 
 export const LIMIT = 95;
 import { createSolids } from './collision.js';
@@ -174,7 +175,8 @@ export function buildWorld(scene, lowPower) {
   block(rocks, 0.7);
 
   many(new THREE.IcosahedronGeometry(0.8, 0).scale(1, 0.7, 1).translate(0, 0.4, 0), 0x4d8a34, grow(scatter(260, 2.5, 0.5, 1.2), 320, 0.5, 1.2), null, false, 0);
-  many(new THREE.ConeGeometry(0.14, 0.7, 3).translate(0, 0.35, 0), 0x7bb244, grow(scatter(lowPower ? 2600 : 3800, 1.7, 0.6, 1.4), lowPower ? 2500 : 4500, 0.6, 1.4), null, true);
+  const grass = createGrass(lowPower);
+  many(grass.geometry, 0, grow(scatter(lowPower ? 2600 : 3800, 1.7, 0.6, 1.4), lowPower ? 2500 : 4500, 0.6, 1.4), grass.material, true);
 
   // Grass tufts gaps filled with flowers and path pebbles
   for (const color of [0xffd84a, 0xf06fa0, 0xe9f0ff])
