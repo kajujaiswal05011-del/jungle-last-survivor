@@ -29,7 +29,11 @@ export function buildStructures(scene, solids) {
     };
     // Invisible collision shapes
     const circle = (x, z, r) => solids.push({ x: centre.x + x, z: centre.z + z, r });
-    const block = (x, z, w, d) => solids.push({ x: centre.x + x, z: centre.z + z, hw: w / 2, hd: d / 2 });
+    const block = (x, z, w, d) => {
+      const solid = { x: centre.x + x, z: centre.z + z, hw: w / 2, hd: d / 2 };
+      solids.push(solid);
+      return solid;
+    };
 
     // For objects that must stay separate, so they can move
     const group = new THREE.Group();
@@ -44,6 +48,9 @@ export function buildStructures(scene, solids) {
     scene.add(lod);
   }
 
+  // The hidden stone door in the temple's west wall
+  let door, doorSolid;
+
   // ---- Ancient temple (the entrance faces south, towards the camp) ----
   site('temple', ({ put, circle, block, add }) => {
     // A wall that is both visible and solid, with a mossy top
@@ -55,7 +62,30 @@ export function buildStructures(scene, solids) {
     };
     put(box(14, 0.08, 8), darkStone, 0, 0.02, -9.5);   // shrine floor
     wall(0, -13, 14, 1);        // back
-    wall(-6.5, -9.5, 1, 6);     // left
+    wall(-6.5, -11.625, 1, 1.75);   // left, behind the hidden door
+    wall(-6.5, -7.375, 1, 1.75);    // left, in front of the hidden door
+    put(box(1, 1, 2.5), stone, -6.5, 3.7, -9.5);          // stone over the hidden door
+    put(box(1.2, 0.25, 2.5), moss, -6.5, 4.25, -9.5);
+
+    // Small hidden chamber behind the door
+    put(box(4, 0.08, 4), darkStone, -8.5, 0.02, -9.25);
+    wall(-10.5, -9.25, 1, 5.5);
+    wall(-8.5, -11.5, 3, 1);
+    wall(-8.5, -7, 3, 1);
+    put(box(4.6, 0.4, 5.5), darkStone, -8.75, 4.5, -9.25);   // chamber roof
+
+    // The door looks like part of the wall until it opens
+    door = new THREE.Group();
+    const slab = new THREE.Mesh(box(1, 3.2, 2.5), stone);
+    slab.position.y = 1.6;
+    const trim = new THREE.Mesh(box(1.15, 0.4, 2.5), darkStone);
+    trim.position.y = 0.2;
+    const mark = new THREE.Mesh(box(0.06, 0.7, 0.25), glow);
+    mark.position.set(0.55, 2.2, 0.5);
+    door.add(slab, trim, mark);
+    door.position.set(-6.5, 0, -9.5);
+    add(door);
+    doorSolid = block(-6.5, -9.5, 1, 2.5);
     wall(6.5, -9.5, 1, 6);      // right
     wall(-5.25, -6, 3.5, 1);    // front, left of the door
     wall(5.25, -6, 3.5, 1);     // front, right of the door
@@ -77,7 +107,8 @@ export function buildStructures(scene, solids) {
     crystal.position.set(0, 1.95, -11.4);
     add(crystal);
     block(0, -11.4, 2.3, 1.45);
-    for (const x of [-5.95, 5.95]) for (const z of [-11, -9, -7.5]) put(box(0.06, 0.7, 0.25), glow, x, 2.2, z);
+    for (const x of [-5.95, 5.95]) for (const z of [-11, -9, -7.5])
+      if (x > 0 || z !== -9) put(box(0.06, 0.7, 0.25), glow, x, 2.2, z);   // that one is on the door
 
     // Guardian statues beside the door
     for (const x of [-4.6, 4.6]) {
@@ -150,4 +181,70 @@ export function buildStructures(scene, solids) {
       put(rock(0.12 + (i % 4) * 0.06), [stone, darkStone, moss][i % 3], Math.cos(a) * r, 0.08, Math.sin(a) * r, i, i * 3);
     }
   });
+
+  return doorControl(scene, door, doorSolid);
+}
+
+// Opens the hidden door: a shake, then the stone slides underground
+function doorControl(scene, door, solid) {
+  const SHAKE = 0.6, TIME = 3;
+  const temple = AREAS.find(a => a.name === 'temple');
+  const home = door.position.clone();
+
+  // Dust puffs along the foot of the door, on both sides
+  const COUNT = 50, start = [], points = new Float32Array(COUNT * 3);
+  for (let i = 0; i < COUNT; i++) start.push({
+    side: i % 2 ? 1 : -1,
+    z: ((i * 17) % COUNT) / COUNT * 2.6 - 1.3,
+    speed: 0.3 + (i % 5) * 0.14,
+    offset: ((i * 7) % COUNT) / COUNT
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
+  const material = new THREE.PointsMaterial({ color: 0xc2b08a, size: 0.22, transparent: true, depthWrite: false });
+  const dust = new THREE.Points(geometry, material);
+  dust.position.set(temple.x - 6.5, 0, temple.z - 9.5);
+  dust.frustumCulled = false;   // the points move every frame
+  dust.visible = false;
+  scene.add(dust);
+
+  let time = null, opened = false, first = true;
+  function finish() {
+    opened = true;
+    time = null;
+    door.visible = dust.visible = false;
+    solid.x = 1e9;   // moved far away: the doorway is now walkable
+  }
+
+  return {
+    // Call every frame while playing. "unlocked" is the saved Ancient Shield unlock
+    update(dt, unlocked) {
+      // Already unlocked when the game starts (Continue or Survival): open at once
+      if (first) { first = false; if (unlocked) finish(); }
+      if (opened || !unlocked) return;
+      if (time === null) {
+        time = 0;
+        dispatchEvent(new CustomEvent('sfx', { detail: 'door' }));
+        navigator.vibrate?.([80, 50, 80, 50, 120]);
+      }
+      time += dt;
+      if (time >= TIME) return finish();
+
+      const k = Math.max(0, (time - SHAKE) / (TIME - SHAKE));
+      const shake = 0.035 * (1 - k * 0.6);
+      door.position.set(home.x + Math.sin(time * 61) * shake * 0.5, -3.4 * k * k * (3 - 2 * k), home.z + Math.sin(time * 47) * shake);
+
+      // Fewer particles on the Low and Medium graphics settings
+      geometry.setDrawRange(0, scene.fog.far < 55 ? 14 : scene.fog.far < 70 ? 30 : COUNT);
+      start.forEach((p, i) => {
+        const age = (time * p.speed * 2 + p.offset) % 1;
+        points[i * 3] = p.side * (0.6 + age * 0.8);
+        points[i * 3 + 1] = 0.1 + Math.sin(age * Math.PI) * p.speed;
+        points[i * 3 + 2] = p.z * (1 + age * 0.3);
+      });
+      geometry.attributes.position.needsUpdate = true;
+      material.opacity = Math.min(0.85, time * 3, (TIME - time) * 2);
+      dust.visible = true;
+    }
+  };
 }
