@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createGroundMaterial, groundWeights } from './ground.js';
 import { createGrass, createBushes } from './vegetation.js';
-import { createTrunks } from './trees.js';
+import { createTrunks, createCanopies } from './trees.js';
 
 export const LIMIT = 95;
 import { createSolids } from './collision.js';
@@ -122,8 +122,7 @@ export function buildWorld(scene, lowPower) {
     }
   }
 
-  // Detailed trees: trunk, branches and layered foliage, shaded darker underneath
-  const leafMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // Simple shaded shapes for distant trees, darker underneath
   function shaded(parts, color) {
     const g = mergeGeometries(parts.map(q => q.index ? q.toNonIndexed() : q));
     g.computeBoundingBox();
@@ -135,12 +134,6 @@ export function buildWorld(scene, lowPower) {
     g.setAttribute('color', new THREE.Float32BufferAttribute(list, 3));
     return g;
   }
-  const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 1).scale(1, 0.75, 1).translate(x, y, z);
-  const forms = [
-    shaded([0, 1, 2, 3].map(i => new THREE.ConeGeometry(2.1 - i * 0.4, 2, 10).translate(0, 3.3 + i * 1.05, 0)), 0x2a6238),
-    shaded([blob(1.6, 0, 5.3, 0), blob(1.2, -1.4, 4.4, 0.2), blob(1.1, 1.3, 4.6, -0.4), blob(1, 0.3, 4.5, 1.3), blob(0.9, -0.2, 6.2, -0.5)], 0x4f8c33),
-    shaded([blob(1.3, -1.2, 4.9, 0), blob(1.3, 1.1, 5.4, 0.5), blob(1, 0, 6, -0.8), blob(0.8, 0.4, 3.9, -1.3)], 0x6d9a35)
-  ];
   const pines = scatter(150, 3.5, 0.8, 1.5);
   const leafy = scatter(140, 3.5, 0.8, 1.4);
   const wide = scatter(90, 3.5, 0.8, 1.3);
@@ -165,8 +158,10 @@ export function buildWorld(scene, lowPower) {
   const trees = [...allPines, ...allLeafy, ...allWide];
   const bark = createTrunks(lowPower);
   many(bark.geometry, 0, trees, bark.material, false, 0);
-  [allPines, allLeafy, allWide].forEach((list, i) => many(forms[i], 0, list, leafMat, false,
-    shaded([new THREE.ConeGeometry(1.9, 6.5, 5).translate(0, 3.9, 0)], [0x2a6238, 0x4f8c33, 0x6d9a35][i])));
+  // The near crowns and distant cones share one material
+  const canopies = createCanopies(lowPower);
+  [allPines, allLeafy, allWide].forEach((list, i) => many(canopies.geometries[i], 0, list, canopies.material, false,
+    shaded([new THREE.ConeGeometry(1.9, 6.5, 5).translate(0, 3.9, 0)], [0x376b2c, 0x4f8330, 0x678a32][i])));
   block(trees, 0.4);
 
   const rocks = grow(scatter(90, 2.8, 0.4, 1.3), 120, 0.4, 1.5);
