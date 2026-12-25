@@ -9,6 +9,7 @@ import { createWeapons } from './weapons.js';
 import { createUI } from './ui.js';
 import { buildStructures } from './structures.js';
 import { createInteractions } from './interactions.js';
+import { createShield } from './shield.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -169,7 +170,9 @@ resize();
 
 const weapons = createWeapons({ camera, dagger: combat.dagger, loot: combat.loot });
 const ui = createUI({ pos, combat, magic, lock, getYaw: () => yaw, setYaw: v => { yaw = v; } });
-const interactions = createInteractions({ scene, pos, isPlaying: () => playing && !ui.paused && !magic.busy && !combat.dead });
+const canAct = () => playing && !ui.paused && !magic.busy && !combat.dead;
+const shield = createShield({ scene, camera, pos, combat, magic, isPlaying: canAct });
+const interactions = createInteractions({ scene, camera, pos, combat, magic, shield, isPlaying: canAct });
 
 let last = performance.now();
 renderer.setAnimationLoop(now => {
@@ -183,6 +186,7 @@ renderer.setAnimationLoop(now => {
     }
     magic.update(dt);
     interactions.update(dt);   // frozen while the game is paused
+    shield.update(dt);
   }
   camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
   camera.rotation.set(pitch, yaw, 0);
