@@ -121,3 +121,131 @@ export function createTrunks(lowPower = false) {
     material: new THREE.MeshLambertMaterial({ map: barkTexture(), vertexColors: true })
   };
 }
+
+// ---------- G5b: tropical canopies ----------
+
+// Pale leaf with a midrib. The greens come from vertex colors.
+function canopyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e2e2e2';
+  g.fillRect(0, 0, 32, 64);
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(16, 0);
+  g.lineTo(16, 64);
+  g.stroke();
+  g.strokeStyle = '#bdbdbd';
+  g.lineWidth = 1;
+  for (let y = 8; y < 64; y += 10) {
+    g.beginPath();
+    g.moveTo(3, y + 10);
+    g.lineTo(16, y);
+    g.lineTo(29, y + 10);
+    g.stroke();
+  }
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 2;
+  return texture;
+}
+
+// Where the leaf clusters sit: [x, y, z] for cluster i of n
+const STYLES = [
+  { // tiered: wide at the bottom, narrow at the top
+    seed: 41, middle: 4.2, length: 0.85, width: 0.19, droop: 0.34, dark: 0x173d1f, light: 0x5d9438,
+    spot(i, n, rand) {
+      const t = i / (n - 1), a = i * 2.4, r = (1 - t) * 1.35 + 0.05;
+      return [Math.cos(a) * r, 3.1 + t * 3.8 + (rand() - 0.5) * 0.25, Math.sin(a) * r];
+    }
+  },
+  { // broad crown: rounded and dense
+    seed: 59, middle: 5.0, length: 0.8, width: 0.22, droop: 0.22, dark: 0x1e471b, light: 0x78ac3c,
+    spot(i, n, rand) {
+      const h = 1 - 2 * (i + 0.5) / n, ring = Math.sqrt(1 - h * h), a = i * 2.4, k = 0.75 + rand() * 0.25;
+      return [Math.cos(a) * ring * 1.6 * k, 5.1 + h * 1.55 * k, Math.sin(a) * ring * 1.6 * k];
+    }
+  },
+  { // spreading: flat and uneven, with long hanging leaves
+    seed: 83, middle: 4.3, length: 1.0, width: 0.17, droop: 0.45, dark: 0x2a4a17, light: 0x93ad3f,
+    spot(i, n, rand) {
+      const r = Math.sqrt((i + 0.5) / n) * 1.3, a = i * 2.4;
+      return [Math.cos(a) * r, 5.45 - r * 0.8 + (rand() - 0.5) * 1.3, Math.sin(a) * r];
+    }
+  }
+];
+
+function canopyGeometry(style, clusters, grow) {
+  let seed = style.seed;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const positions = [], normals = [], uvs = [], colors = [], index = [];
+  const dark = new THREE.Color(style.dark), light = new THREE.Color(style.light);
+
+  for (let i = 0; i < clusters; i++) {
+    const [sx, cy, sz] = style.spot(i, clusters, rand);
+    const inward = 1.6 - 0.6 * grow;   // larger leaves sit closer in, keeping the same outline
+    const cx = sx * inward, cz = sz * inward;
+    const shade = 0.82 + rand() * 0.36;   // every cluster a slightly different green
+    for (let leaf = 0; leaf < 8; leaf++) {
+      const yaw = leaf * Math.PI / 4 + rand() * 0.6;
+      const dx = Math.cos(yaw), dz = Math.sin(yaw);
+      const length = style.length * grow * (0.75 + rand() * 0.45);
+      const width = style.width * grow * (0.8 + rand() * 0.4);
+      const lift = leaf % 2 ? 0.28 : 0;   // two layers inside each cluster
+      const first = positions.length / 3;
+
+      // along: 0 at the stalk, 1 at the tip. side: -1 left, 1 right
+      const add = (along, side) => {
+        const x = cx + dx * length * along - dz * width * side;
+        const y = cy + lift + 0.2 * along - style.droop * along * along * length + Math.abs(side) * 0.07;
+        const z = cz + dz * length * along + dx * width * side;
+        positions.push(x, y, z);
+        // Normals point out of the crown, which gives it soft, rounded shading
+        const n = new THREE.Vector3(x, y - style.middle + 1.2, z).normalize();
+        normals.push(n.x, n.y, n.z);
+        uvs.push(0.5 + side * 0.5, along);
+        const height = THREE.MathUtils.clamp((y - style.middle + 1.5) / 3, 0, 1);
+        const color = dark.clone().lerp(light, height * 0.7 + along * 0.3).multiplyScalar(shade);
+        colors.push(color.r, color.g, color.b);
+      };
+      add(0, 0);
+      add(0.45, -1);
+      add(0.45, 1);
+      add(1, 0);
+
+      for (const [a, b, c] of [[0, 1, 2], [1, 3, 2]]) {
+        // Both windings, so leaves show from above and below
+        index.push(first + a, first + b, first + c, first + a, first + c, first + b);
+      }
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+// Returns three crown shapes that share one material.
+// Detail follows the saved quality choice and updates after a reload.
+export function createCanopies(lowPower = false) {
+  let quality = null;
+  try { quality = localStorage.getItem('jungle-quality'); } catch {}
+  const level = quality === 'Low' ? 'Low' : quality === 'High' ? 'High' : quality === 'Medium' || lowPower ? 'Medium' : 'High';
+  // Fewer clusters use larger leaves, so the crown stays filled
+  const detail = {
+    Low: { clusters: 7, grow: 1.5 },
+    Medium: { clusters: 14, grow: 1.2 },
+    High: { clusters: 22, grow: 1 }
+  }[level];
+  return {
+    geometries: STYLES.map(style => canopyGeometry(style, detail.clusters, detail.grow)),
+    material: new THREE.MeshLambertMaterial({ map: canopyTexture(), vertexColors: true })
+  };
+}
