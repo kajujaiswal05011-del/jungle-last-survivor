@@ -28,20 +28,20 @@ const speckle = () => canvasTexture(128, (g, n) => {
 
 export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const haze = 0xb9cdb4;
+  const haze = 0x8da57a;   // green-gold jungle haze
   scene.background = new THREE.Color(haze);
   scene.fog.color.set(haze);
-  scene.fog.near = 14;
+  scene.fog.near = 8;
 
   let sun;
   scene.traverse(o => {
     if (o.isDirectionalLight) sun = o;
-    if (o.isHemisphereLight) { o.color.set(0xcfe6ff); o.groundColor.set(0x4a4426); o.intensity = 1.6; }
+    if (o.isHemisphereLight) { o.color.set(0xbfd6b0); o.groundColor.set(0x3a3018); o.intensity = 1.25; }
   });
-  sun.color.set(0xffdca8);
-  sun.intensity = 2.8;
+  sun.color.set(0xffd391);
+  sun.intensity = 3.3;
   Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 90 });
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.05;
@@ -77,7 +77,7 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
 
   // Sky gradient and distant mountains
   const skyGeo = new THREE.SphereGeometry(300, 24, 12);
-  const top = new THREE.Color(0x4f8fc4), low = new THREE.Color(haze), c = new THREE.Color();
+  const top = new THREE.Color(0x9dbdb0), low = new THREE.Color(haze), c = new THREE.Color();
   const colors = [];
   for (let i = 0; i < skyGeo.attributes.position.count; i++) {
     c.copy(low).lerp(top, THREE.MathUtils.clamp(skyGeo.attributes.position.getY(i) / 150, 0, 1));
@@ -86,7 +86,7 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
   skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false }));
   scene.add(sky);
-  const far = new THREE.MeshBasicMaterial({ color: 0x7f9f98, fog: false });
+  const far = new THREE.MeshBasicMaterial({ color: 0x647f5e, fog: false });
   for (let i = 0; i < 18; i++) {
     const a = i / 18 * Math.PI * 2, h = 24 + (i * 7) % 17;
     const m = new THREE.Mesh(new THREE.ConeGeometry(40, h * 1.7, 7), far);
@@ -112,19 +112,35 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
   water.receiveShadow = true;
   scene.add(water);
 
-  // Sun rays
+  // Soft sun beams: bright in the middle, fading at the sides and ends
+  const beam = canvasTexture(64, (g, n) => {
+    const across = g.createLinearGradient(0, 0, n, 0);
+    across.addColorStop(0, 'rgba(255,255,255,0)');
+    across.addColorStop(0.5, 'rgba(255,255,255,1)');
+    across.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = across;
+    g.fillRect(0, 0, n, n);
+    g.globalCompositeOperation = 'destination-in';
+    const along = g.createLinearGradient(0, 0, 0, n);
+    along.addColorStop(0, 'rgba(0,0,0,0)');
+    along.addColorStop(0.35, 'rgba(0,0,0,1)');
+    along.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = along;
+    g.fillRect(0, 0, n, n);
+  });
   const rays = new THREE.Group();
-  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffe6a0, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffdf96, map: beam, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (let i = 0; i < 10; i++) {
     const z = 35 - i * 8;
-    const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.6 + i % 3 * 0.5, 18), rayMat);
+    const ray = new THREE.Mesh(new THREE.PlaneGeometry(1.2 + i % 3 * 0.7, 18), rayMat);
     ray.position.set(pathX(z) + (i % 2 ? 4 : -4), 8, z);
+    ray.rotation.order = 'YXZ';   // turn to the player first, then lean
     ray.rotation.z = -0.5;
     rays.add(ray);
   }
   scene.add(rays);
 
-  // Fireflies and dust that stay around the player
+  // Pollen and dust that stay around the player
   const round = canvasTexture(32, g => {
     const r = g.createRadialGradient(16, 16, 0, 16, 16, 16);
     r.addColorStop(0, '#fff');
@@ -136,7 +152,7 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
   for (let i = 0; i < 160; i++) points.push(Math.random() * 30 - 15, 0.3 + Math.random() * 3, Math.random() * 30 - 15);
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xeaff8a, size: 0.11, map: round, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xf1e3a6, size: 0.05, opacity: 0.6, map: round, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   scene.add(motes);
 
   // Large landmarks that are not drawn once the fog hides them
@@ -184,10 +200,11 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
       sky.position.copy(camera.position);
       const x = Math.round(pos.x), z = Math.round(pos.z);
       sun.target.position.set(x, 0, z);
-      sun.position.set(x - 20, 30, z + 12);
+      sun.position.set(x - 22, 27, z + 12);
       ripple.offset.set(time * 0.03, time * 0.02);
       motes.position.set(pos.x, heightAt(pos.x, pos.z) + Math.sin(time) * 0.2, pos.z);
       motes.rotation.y = time * 0.03;
+      if (rays.visible) for (const ray of rays.children) ray.rotation.y = Math.atan2(pos.x - ray.position.x, pos.z - ray.position.z);
       for (const m of chunks) {
         const s = m.boundingSphere;
         const d = Math.hypot(s.center.x - pos.x, s.center.z - pos.z) - s.radius;
