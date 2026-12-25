@@ -364,7 +364,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
       fx.spawn(p, fire ? (Math.random() < 0.5 ? 0xff6a1a : 0xffc12e) : 0xcdf3ff, 2, 0.5, 0.35, fire ? 0.1 : 0.06, fire ? -2 : 1);
       const hit = enemies.find(e => e.alive && p.distanceTo(e.center()) < e.radius + 0.1);
       const blocked = p.y < heightAt(p.x, p.z) ||
-        (p.y < heightAt(p.x, p.z) + 3 && solids.some(s => Math.hypot(p.x - s.x, p.z - s.z) < s.r));
+        (p.y < heightAt(p.x, p.z) + 3 && solids.hit(p.x, p.z));
       if (!hit && !blocked && shot.life > 0) return true;
       if (hit) {
         hit.damage(shot.spell.damage);
