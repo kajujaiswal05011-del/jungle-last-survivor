@@ -120,13 +120,9 @@ export function createThornback({ scene, pos, solids, hitPlayer, cry, onDeath })
   // Moves along a direction and reports if something solid was in the way
   function move(dx, dz, speed, dt) {
     const p = root.position, step = speed * (slowed > 0 ? 0.4 : 1) * dt;
-    let blocked = false;
     p.x += dx * step;
     p.z += dz * step;
-    for (const s of solids) {
-      const ox = p.x - s.x, oz = p.z - s.z, o = Math.hypot(ox, oz), min = s.r + 0.7;
-      if (o < min && o > 0) { p.x = s.x + ox / o * min; p.z = s.z + oz / o * min; blocked = true; }
-    }
+    let blocked = solids.resolve(p, 0.7);
     if (Math.abs(p.x) > LIMIT || Math.abs(p.z) > LIMIT) blocked = true;
     p.x = THREE.MathUtils.clamp(p.x, -LIMIT, LIMIT);
     p.z = THREE.MathUtils.clamp(p.z, -LIMIT, LIMIT);
