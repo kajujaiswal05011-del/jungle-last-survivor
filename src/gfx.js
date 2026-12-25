@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { heightAt, pathX, POND } from './world.js';
 
 const PRESETS = {
-  Low: { ratio: 1, shadow: 0, density: 0.35, motes: 0, fog: 48, rays: false },
-  Medium: { ratio: 1.25, shadow: 1024, density: 0.65, motes: 70, fog: 60, rays: true },
-  High: { ratio: 2, shadow: 2048, density: 1, motes: 160, fog: 75, rays: true }
+  Low: { lod: 20, ratio: 1, shadow: 0, density: 0.35, motes: 0, fog: 48, rays: false },
+  Medium: { lod: 30, ratio: 1.25, shadow: 1024, density: 0.65, motes: 70, fog: 60, rays: true },
+  High: { lod: 45, ratio: 2, shadow: 2048, density: 1, motes: 160, fog: 75, rays: true }
 };
 
 function canvasTexture(size, draw) {
@@ -58,12 +58,13 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
 
   // Surface detail and shadows for solid objects
   const detail = speckle(), ground = speckle();
-  ground.repeat.set(45, 45);
+  ground.repeat.set(12, 12);
   const chunks = [];
   scene.traverse(o => {
     if (o.isInstancedMesh) {
       o.computeBoundingSphere();
       o.userData.full = o.count;
+      o.userData.near = o.geometry;
       chunks.push(o);
     }
     const m = o.material;
@@ -75,11 +76,11 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
   camera.traverse(o => { o.castShadow = o.receiveShadow = false; });
 
   // Sky gradient and distant mountains
-  const skyGeo = new THREE.SphereGeometry(180, 24, 12);
+  const skyGeo = new THREE.SphereGeometry(300, 24, 12);
   const top = new THREE.Color(0x4f8fc4), low = new THREE.Color(haze), c = new THREE.Color();
   const colors = [];
   for (let i = 0; i < skyGeo.attributes.position.count; i++) {
-    c.copy(low).lerp(top, THREE.MathUtils.clamp(skyGeo.attributes.position.getY(i) / 90, 0, 1));
+    c.copy(low).lerp(top, THREE.MathUtils.clamp(skyGeo.attributes.position.getY(i) / 150, 0, 1));
     colors.push(c.r, c.g, c.b);
   }
   skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
@@ -88,8 +89,8 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
   const far = new THREE.MeshBasicMaterial({ color: 0x7f9f98, fog: false });
   for (let i = 0; i < 18; i++) {
     const a = i / 18 * Math.PI * 2, h = 24 + (i * 7) % 17;
-    const m = new THREE.Mesh(new THREE.ConeGeometry(24, h, 7), far);
-    m.position.set(Math.cos(a) * 125, h / 2 - 4, Math.sin(a) * 125);
+    const m = new THREE.Mesh(new THREE.ConeGeometry(40, h * 1.7, 7), far);
+    m.position.set(Math.cos(a) * 205, h * 0.85 - 6, Math.sin(a) * 205);
     scene.add(m);
   }
 
@@ -138,6 +139,14 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
   const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ color: 0xeaff8a, size: 0.11, map: round, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   scene.add(motes);
 
+  // Large landmarks that are not drawn once the fog hides them
+  const landmarks = scene.children.filter(o => o.isGroup && o !== monster && o.position.lengthSq() > 1
+    && (o.name === 'chest' || Math.hypot(o.position.x - 16, o.position.z - 10) < 1 || Math.hypot(o.position.x + 32, o.position.z + 34) < 1));
+  // Add ?fps to the game address to see frames per second
+  const meter = location.search.includes('fps') ? document.body.appendChild(document.createElement('div')) : null;
+  if (meter) meter.style.cssText = 'position:fixed;bottom:4px;left:50%;color:#fff;font:700 14px monospace;text-shadow:0 0 3px #000;z-index:9';
+  let frames = 0, since = performance.now();
+
   let preset, time = 0;
   function apply(name) {
     preset = PRESETS[name];
@@ -181,7 +190,17 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
       motes.rotation.y = time * 0.03;
       for (const m of chunks) {
         const s = m.boundingSphere;
-        m.visible = Math.hypot(s.center.x - pos.x, s.center.z - pos.z) < preset.fog + s.radius;
+        const d = Math.hypot(s.center.x - pos.x, s.center.z - pos.z) - s.radius;
+        const close = d < preset.lod;
+        m.visible = d < preset.fog && (close || !m.userData.hideFar);
+        if (m.userData.far) m.geometry = close ? m.userData.near : m.userData.far;
+      }
+      for (const g of landmarks) g.visible = Math.hypot(g.position.x - pos.x, g.position.z - pos.z) < preset.fog + 20;
+      frames++;
+      if (meter && performance.now() - since > 1000) {
+        meter.textContent = `${frames} fps · ${renderer.info.render.calls} draws`;
+        frames = 0;
+        since = performance.now();
       }
     }
   };
