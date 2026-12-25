@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export const LIMIT = 50;
+export const LIMIT = 95;
+import { createSolids } from './collision.js';
 export const pathX = z => Math.sin(z * 0.08) * 5;
 const CAMP = { x: 14, z: 12, r: 11 };   // crash-site clearing
 export const ALTAR = { x: -32, z: -34 };   // hidden deep in the jungle
@@ -9,8 +10,30 @@ export const POND = { x: 26, z: -28, r: 7 };
 const ramp = d => THREE.MathUtils.smoothstep(d, 0, 9);
 
 // Ground height at any point. Flat on the path and clearing, hills elsewhere.
+// Sites for the four new areas (buildings come in later stages)
+export const AREAS = [
+  { name: 'temple', x: 0, z: -80, r: 14 }, { name: 'village', x: 75, z: 5, r: 16 },
+  { name: 'falls', x: -75, z: -5, r: 14 }, { name: 'ruins', x: 0, z: 80, r: 14 }
+];
+// Trails as lists of points. The original path (pathX) continues north and south
+const TRAILS = [
+  [[20, 12], [35, 0], [55, 5], [75, 5]],
+  [[-2, -34], [-32, -34], [-45, -20], [-60, -8], [-75, -5]],
+  [[75, 5], [62, -55], [0, -80], [-60, -55], [-75, -5], [-55, 55], [0, 80], [55, 58], [75, 5]]
+];
+const SEGMENTS = TRAILS.flatMap(t => t.slice(1).map((b, i) => [...t[i], b[0] - t[i][0], b[1] - t[i][1]]));
+function sideTrail(x, z) {
+  let best = Infinity;
+  for (const [ax, az, dx, dz] of SEGMENTS) {
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    best = Math.min(best, Math.hypot(x - ax - dx * k, z - az - dz * k));
+  }
+  return best;
+}
+export const trailDist = (x, z) => Math.min(Math.abs(x - pathX(z)), sideTrail(x, z));
+
 export function heightAt(x, z) {
-  const flat = Math.min(ramp(Math.abs(x - pathX(z)) - 2), ramp(Math.hypot(x - CAMP.x, z - CAMP.z) - CAMP.r), ramp(Math.hypot(x - ALTAR.x, z - ALTAR.z) - 5),
+  const flat = Math.min(ramp(trailDist(x, z) - 2), ...AREAS.map(a => ramp(Math.hypot(x - a.x, z - a.z) - a.r)), ramp(Math.hypot(x - CAMP.x, z - CAMP.z) - CAMP.r), ramp(Math.hypot(x - ALTAR.x, z - ALTAR.z) - 5),
     ramp(Math.hypot(x - POND.x, z - POND.z) - POND.r - 1));
   const hills = Math.sin(x * 0.13) * Math.cos(z * 0.11) * 1.8 + Math.sin((x + z) * 0.23) * 0.4;
   const rim = Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - LIMIT) * 0.5;
@@ -21,7 +44,7 @@ export function heightAt(x, z) {
 }
 
 export function buildWorld(scene, lowPower) {
-  const solids = [];
+  const solids = createSolids();
   let seed = 7;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
@@ -35,23 +58,33 @@ export function buildWorld(scene, lowPower) {
   const materials = {};
   const mat = color => materials[color] ??= new THREE.MeshLambertMaterial({ color, flatShading: true });
 
-  // Terrain with patchy colours
-  const land = new THREE.PlaneGeometry(150, 150, 100, 100).rotateX(-Math.PI / 2);
-  const p = land.attributes.position, colors = [], c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i);
-    p.setY(i, heightAt(x, z));
-    const edge = Math.min(Math.abs(x - pathX(z)) - 1.6, Math.hypot(x - CAMP.x, z - CAMP.z) - 6);
-    c.set(0x4a7a32).lerp(new THREE.Color(0x2f5a2c), 0.5 + 0.5 * Math.sin(x * 0.19) * Math.sin(z * 0.23));
-    c.lerp(new THREE.Color(0xa8854f), 1 - THREE.MathUtils.smoothstep(edge, -0.5, 1.5));
-    if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5) c.set(0x9a8a5c);
-    c.offsetHSL(0, 0, (rand() - 0.5) * 0.06);
-    colors.push(c.r, c.g, c.b);
+  // Terrain in square tiles, so tiles out of sight are not drawn
+  const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const c = new THREE.Color(), shade = new THREE.Color(0x2f5a2c), soil = new THREE.Color(0xa8854f), n = new THREE.Vector3();
+  const TILE = 40;
+  for (let tx = -100; tx <= 100; tx += TILE) for (let tz = -100; tz <= 100; tz += TILE) {
+    const land = new THREE.PlaneGeometry(TILE, TILE, 24, 24).rotateX(-Math.PI / 2).translate(tx, 0, tz);
+    const p = land.attributes.position, normals = land.attributes.normal, colors = [];
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      p.setY(i, heightAt(x, z));
+      n.set(heightAt(x - 0.5, z) - heightAt(x + 0.5, z), 1, heightAt(x, z - 0.5) - heightAt(x, z + 0.5)).normalize();
+      normals.setXYZ(i, n.x, n.y, n.z);
+      let edge = Math.min(trailDist(x, z) - 1.6, Math.hypot(x - CAMP.x, z - CAMP.z) - 6);
+      for (const area of AREAS) edge = Math.min(edge, Math.hypot(x - area.x, z - area.z) - area.r * 0.6);
+      c.set(0x4a7a32).lerp(shade, 0.5 + 0.5 * Math.sin(x * 0.19) * Math.sin(z * 0.23));
+      c.lerp(soil, 1 - THREE.MathUtils.smoothstep(edge, -0.5, 1.5));
+      if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5) c.set(0x9a8a5c);
+      c.offsetHSL(0, 0, Math.sin(x * 12.9 + z * 78.2) * 0.025);
+      colors.push(c.r, c.g, c.b);
+    }
+    land.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const mesh = new THREE.Mesh(land, groundMat);
+    mesh.userData.ground = true;
+    scene.add(mesh);
   }
-  land.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  scene.add(new THREE.Mesh(land, new THREE.MeshLambertMaterial({ vertexColors: true })));
-  scene.children.at(-1).userData.ground = true;
-  land.computeVertexNormals();
+  // Keeps the random sequence where it was, so the original forest does not move
+  for (let i = 0; i < 10201; i++) rand();
 
   function scatter(count, gap, min, max) {
     const list = [];
@@ -67,12 +100,14 @@ export function buildWorld(scene, lowPower) {
 
   // Plants are grouped into square chunks so off-screen ones are not drawn
   const dummy = new THREE.Object3D();
-  function many(geometry, color, items, material, thin = false) {
+  function many(geometry, color, items, material, thin = false, far = null) {
     const chunks = {};
     for (const it of items) (chunks[Math.floor(it.x / 30) + ',' + Math.floor(it.z / 30)] ??= []).push(it);
     for (const list of Object.values(chunks)) {
       const mesh = new THREE.InstancedMesh(geometry, material ?? mat(color), list.length);
       mesh.userData.thin = thin;
+      mesh.userData.far = far;                  // simple shape used in the distance
+      mesh.userData.hideFar = thin || far === 0; // 0: not drawn in the distance
       list.forEach((it, i) => {
         dummy.position.set(it.x, heightAt(it.x, it.z) - 0.1, it.z);
         dummy.scale.setScalar(it.s);
@@ -109,23 +144,63 @@ export function buildWorld(scene, lowPower) {
   const pines = scatter(150, 3.5, 0.8, 1.5);
   const leafy = scatter(140, 3.5, 0.8, 1.4);
   const wide = scatter(90, 3.5, 0.8, 1.3);
-  many(trunk, 0, [...pines, ...leafy, ...wide], leafMat);
-  [pines, leafy, wide].forEach((list, i) => many(forms[i], 0, list, leafMat));
-  for (const t of [...pines, ...leafy, ...wide]) solids.push({ x: t.x, z: t.z, r: 0.4 * t.s });
+  // The new outer forest has its own random numbers
+  let outerSeed = 99;
+  const rand2 = () => (outerSeed = (outerSeed * 16807) % 2147483647) / 2147483647;
+  function grow(original, count, min, max) {
+    const list = original.filter(t => sideTrail(t.x, t.z) > 3);
+    for (let added = 0; added < count;) {
+      const x = rand2() * 224 - 112, z = rand2() * 224 - 112;
+      if (Math.max(Math.abs(x), Math.abs(z)) < 58 || trailDist(x, z) < 3.5
+          || AREAS.some(a => Math.hypot(x - a.x, z - a.z) < a.r + 2)) continue;
+      list.push({ x, z, s: min + rand2() * (max - min) });
+      added++;
+    }
+    return list;
+  }
+  const block = (items, size) => {
+    for (const t of items) if (Math.max(Math.abs(t.x), Math.abs(t.z)) < LIMIT + 2) solids.push({ x: t.x, z: t.z, r: size * t.s });
+  };
+  const allPines = grow(pines, 250, 0.8, 1.5), allLeafy = grow(leafy, 230, 0.8, 1.4), allWide = grow(wide, 150, 0.8, 1.3);
+  const trees = [...allPines, ...allLeafy, ...allWide];
+  many(trunk, 0, trees, leafMat, false, 0);
+  [allPines, allLeafy, allWide].forEach((list, i) => many(forms[i], 0, list, leafMat, false,
+    shaded([new THREE.ConeGeometry(1.9, 6.5, 5).translate(0, 3.9, 0)], [0x2a6238, 0x4f8c33, 0x6d9a35][i])));
+  block(trees, 0.4);
 
-  const rocks = scatter(90, 2.8, 0.4, 1.3);
+  const rocks = grow(scatter(90, 2.8, 0.4, 1.3), 120, 0.4, 1.5);
   many(new THREE.DodecahedronGeometry(0.8).translate(0, 0.3, 0), 0x777d74, rocks);
-  for (const t of rocks) solids.push({ x: t.x, z: t.z, r: 0.7 * t.s });
+  block(rocks, 0.7);
 
-  many(new THREE.IcosahedronGeometry(0.8, 0).scale(1, 0.7, 1).translate(0, 0.4, 0), 0x4d8a34, scatter(260, 2.5, 0.5, 1.2));
-  many(new THREE.ConeGeometry(0.14, 0.7, 3).translate(0, 0.35, 0), 0x7bb244, scatter(lowPower ? 2600 : 3800, 1.7, 0.6, 1.4), null, true);
+  many(new THREE.IcosahedronGeometry(0.8, 0).scale(1, 0.7, 1).translate(0, 0.4, 0), 0x4d8a34, grow(scatter(260, 2.5, 0.5, 1.2), 320, 0.5, 1.2), null, false, 0);
+  many(new THREE.ConeGeometry(0.14, 0.7, 3).translate(0, 0.35, 0), 0x7bb244, grow(scatter(lowPower ? 2600 : 3800, 1.7, 0.6, 1.4), lowPower ? 2500 : 4500, 0.6, 1.4), null, true);
 
   // Grass tufts gaps filled with flowers and path pebbles
   for (const color of [0xffd84a, 0xf06fa0, 0xe9f0ff])
     many(new THREE.OctahedronGeometry(0.09).translate(0, 0.45, 0), color, scatter(150, 1.8, 0.6, 1.3), null, true);
   const pebbles = [];
-  for (let z = -55; z < 55; z += 0.7) pebbles.push({ x: pathX(z) + (rand() - 0.5) * 3, z, s: 0.4 + rand() });
+  for (let z = -92; z < 92; z += 0.7) pebbles.push({ x: pathX(z) + (rand() - 0.5) * 3, z, s: 0.4 + rand() });
   many(new THREE.DodecahedronGeometry(0.11).translate(0, 0.1, 0), 0x9c9484, pebbles, null, true);
+
+  // Pebbles on the side trails
+  const stones = [];
+  for (const [ax, az, dx, dz] of SEGMENTS) {
+    for (let i = 0; i < Math.hypot(dx, dz); i += 1.2)
+      stones.push({ x: ax + dx * i / Math.hypot(dx, dz) + rand2() - 0.5, z: az + dz * i / Math.hypot(dx, dz) + rand2() - 0.5, s: 0.5 + rand2() });
+  }
+  many(new THREE.DodecahedronGeometry(0.11).translate(0, 0.1, 0), 0x9c9484, stones, null, true);
+
+  // A glowing marker stone at each new site
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x7fffe0 });
+  for (const a of AREAS) {
+    const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.7, 4, 5), mat(0x6f7570));
+    stone.position.set(a.x + 4, 2, a.z);
+    const light = new THREE.Mesh(new THREE.OctahedronGeometry(0.5), glowMat);
+    light.position.y = 2.6;
+    stone.add(light);
+    scene.add(stone);
+    solids.push({ x: a.x + 4, z: a.z, r: 0.7 });
+  }
 
   // Crashed airplane (built from simple shapes)
   function part(parent, geometry, color, x, y, z, rx = 0, ry = 0, rz = 0) {
