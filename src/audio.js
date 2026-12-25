@@ -108,6 +108,10 @@ const MONSTER = {
   alert: [3, 0.9, o => { growl(o, 90, 0.35, 0.35, 1.4); growl(o, 140, 0.5, 0.4, 0.6, 0.35); }],
   bite: [4, 0.4, o => { growl(o, 170, 0.2, 0.4); noise(3500, 500, 0.09, 0.6, 'bandpass', 0.16, o); tone(180, 50, 0.15, 0.3, 'square', 0.18, o); }],
   pain: [4, 0.4, o => growl(o, rand(210, 280), 0.3, 0.35, 0.55)],
+  snort: [2, 0.5, o => { noise(700, 200, 0.18, 0.5, 'bandpass', 0, o); noise(600, 180, 0.2, 0.5, 'bandpass', 0.24, o); }],
+  charge: [4, 1.2, o => { growl(o, 75, 1.2, 0.45, 1.8); noise(120, 80, 1.2, 0.5, 'lowpass', 0, o); }],
+  squeal: [4, 0.5, o => { tone(rand(700, 900), 300, 0.4, 0.3, 'sawtooth', 0, o); noise(2500, 900, 0.3, 0.2, 'bandpass', 0, o); }],
+  boarDeath: [5, 1.5, o => { tone(800, 90, 1.2, 0.35, 'sawtooth', 0, o); noise(400, 60, 0.6, 0.5, 'lowpass', 0.9, o); }],
   death: [5, 2, o => { growl(o, 200, 1.8, 0.5, 0.2); tone(90, 25, 0.8, 0.4, 'sine', 1.3, o); noise(500, 60, 0.6, 0.4, 'lowpass', 1.4, o); }]
 };
 
