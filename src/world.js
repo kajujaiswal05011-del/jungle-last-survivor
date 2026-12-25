@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createGroundMaterial, groundWeights } from './ground.js';
 import { createGrass, createBushes } from './vegetation.js';
+import { createTrunks } from './trees.js';
 
 export const LIMIT = 95;
 import { createSolids } from './collision.js';
@@ -135,9 +136,6 @@ export function buildWorld(scene, lowPower) {
     return g;
   }
   const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 1).scale(1, 0.75, 1).translate(x, y, z);
-  const limb = (y, tilt, turn) => new THREE.CylinderGeometry(0.07, 0.13, 1.8, 5).translate(0, 0.9, 0).rotateZ(tilt).rotateY(turn).translate(0, y, 0);
-  const trunk = shaded([new THREE.CylinderGeometry(0.22, 0.4, 4.6, 8).translate(0, 2.3, 0),
-    new THREE.ConeGeometry(0.65, 0.9, 7).translate(0, 0.4, 0), limb(2.6, 0.9, 0), limb(3.1, -0.8, 1.2), limb(3.5, 0.7, 4)], 0x6e4a2e);
   const forms = [
     shaded([0, 1, 2, 3].map(i => new THREE.ConeGeometry(2.1 - i * 0.4, 2, 10).translate(0, 3.3 + i * 1.05, 0)), 0x2a6238),
     shaded([blob(1.6, 0, 5.3, 0), blob(1.2, -1.4, 4.4, 0.2), blob(1.1, 1.3, 4.6, -0.4), blob(1, 0.3, 4.5, 1.3), blob(0.9, -0.2, 6.2, -0.5)], 0x4f8c33),
@@ -165,7 +163,8 @@ export function buildWorld(scene, lowPower) {
   };
   const allPines = grow(pines, 250, 0.8, 1.5), allLeafy = grow(leafy, 230, 0.8, 1.4), allWide = grow(wide, 150, 0.8, 1.3);
   const trees = [...allPines, ...allLeafy, ...allWide];
-  many(trunk, 0, trees, leafMat, false, 0);
+  const bark = createTrunks(lowPower);
+  many(bark.geometry, 0, trees, bark.material, false, 0);
   [allPines, allLeafy, allWide].forEach((list, i) => many(forms[i], 0, list, leafMat, false,
     shaded([new THREE.ConeGeometry(1.9, 6.5, 5).translate(0, 3.9, 0)], [0x2a6238, 0x4f8c33, 0x6d9a35][i])));
   block(trees, 0.4);
