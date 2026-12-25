@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { heightAt, pathX, LIMIT } from './world.js';
+import { createThornback } from './monsters.js';
 
 const CSS = `
 .bar { position: fixed; top: calc(14px + env(safe-area-inset-top)); width: min(38vw, 220px); font: 700 13px system-ui; text-shadow: 0 1px 2px #000; pointer-events: none; }
@@ -83,15 +84,16 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   let hp, mhp, state, timer, bite, swing = 0, flash = 0, hurt = 0, walk = 0, slowed = 0;
   let announced = false, before = 'idle', voiceTimer = 2, stride = 0;
   // Louder when close, and panned towards the monster's side
-  function cry(name) {
-    const dx = monster.position.x - pos.x, dz = monster.position.z - pos.z, d = Math.hypot(dx, dz) || 1, yaw = getYaw();
+  function cry(name, at = monster.position) {
+    const dx = at.x - pos.x, dz = at.z - pos.z, d = Math.hypot(dx, dz) || 1, yaw = getYaw();
     let level = Math.max(0, 1 - d / 32) ** 1.5;
     if (name === 'spawn' || name === 'death') level = Math.max(level, 0.3);
     const pan = THREE.MathUtils.clamp((dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d, -0.9, 0.9);
     dispatchEvent(new CustomEvent('msfx', { detail: { name, level, pan } }));
   }
 
-  function start() {
+  function start(keepSlain = false) {
+    const slain = keepSlain && mhp <= 0;
     hp = 100;
     mhp = MAX_HP;
     state = 'idle';
@@ -104,28 +106,77 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     monster.visible = true;
     $('msg').textContent = '';
     $('retry').hidden = true;
+    if (slain) { mhp = 0; state = 'dead'; timer = 0; }
     bars();
   }
   function bars() {
     $('hp').lastElementChild.style.transform = `scaleX(${hp / 100})`;
-    $('mhp').lastElementChild.style.transform = `scaleX(${mhp / MAX_HP})`;
   }
+
+  // All enemies share one list
+  const purple = {
+    name: 'Monster', radius: 0.9, root: monster,
+    get hp() { return mhp; },
+    get maxHp() { return MAX_HP; },
+    get alive() { return mhp > 0; },
+    get engaged() { return state === 'chase'; },
+    center: () => monster.position.clone().setY(monster.position.y + 0.9),
+    damage: amount => damage(amount),
+    slow: seconds => { slowed = seconds; },
+    push(x, z) {
+      bite = Math.max(bite, 0.45);   // a hit makes the monster flinch
+      monster.position.x += x * 0.7;
+      monster.position.z += z * 0.7;
+    }
+  };
+  function hitPlayer(amount) {
+    if (hp <= 0) return;
+    hp = Math.max(0, hp - amount);
+    hurt = 1;
+    navigator.vibrate?.(120);
+    bars();
+    if (hp === 0) {
+      $('msg').textContent = 'You were defeated';
+      $('retry').hidden = false;
+      document.exitPointerLock?.();
+    }
+  }
+  const boar = createThornback({
+    scene, pos, solids, hitPlayer, cry: (name, at) => cry(name, at),
+    onDeath: text => { $('msg').textContent = text; note = 3; }
+  });
+  const enemies = [purple, boar];
 
   function attack() {
     if (!armed || !isPlaying() || hp <= 0 || cool > 0) return;
     cool = 0.7;
     swing = 0.3;
     dispatchEvent(new CustomEvent('sfx', { detail: 'attack' }));
-    if (mhp <= 0) return;
-    const dx = monster.position.x - pos.x, dz = monster.position.z - pos.z;
-    const d = Math.hypot(dx, dz), yaw = getYaw();
-    const facing = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / (d || 1);
-    if (d > 2.8 || facing < 0.6) return;   // too far away, or not looking at it
-    damage(25);
-    bite = Math.max(bite, 0.45);            // a hit makes the monster flinch
-    monster.position.x += dx / d * 0.7;
-    monster.position.z += dz / d * 0.7;
+    const yaw = getYaw();
+    let target = null, best = Infinity, tx = 0, tz = 0;
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const dx = e.root.position.x - pos.x, dz = e.root.position.z - pos.z, d = Math.hypot(dx, dz) || 1;
+      const facing = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d;
+      if (d <= 1.9 + e.radius && facing >= 0.6 && d < best) { target = e; best = d; tx = dx / d; tz = dz / d; }
+    }
+    if (!target) return;
+    target.damage(25);
+    target.push(tx, tz);
     navigator.vibrate?.(30);
+  }
+
+  // The health bar shows the closest enemy that is fighting or nearby
+  function enemyBar() {
+    let shown = null, best = Infinity;
+    for (const e of enemies) {
+      const d = Math.hypot(e.root.position.x - pos.x, e.root.position.z - pos.z);
+      if (e.alive && (e.engaged || d < 14) && d < best) { shown = e; best = d; }
+    }
+    $('mhp').hidden = !shown;
+    if (!shown) return;
+    $('mhp').firstChild.textContent = shown.name;
+    $('mhp').lastElementChild.style.transform = `scaleX(${shown.hp / shown.maxHp})`;
   }
 
   // Shared by the dagger and the spells
@@ -168,7 +219,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     cool = Math.max(0, cool - dt);
     slowed = Math.max(0, slowed - dt);
     $('attack').style.opacity = cool > 0 ? 0.45 : 1;
-    if (note > 0 && (note -= dt) <= 0 && hp > 0 && mhp > 0) $('msg').textContent = '';
+    if (note > 0 && (note -= dt) <= 0 && hp > 0) $('msg').textContent = '';
     lid.rotation.x += ((opened ? -1.9 : 0) - lid.rotation.x) * Math.min(1, dt * 6);
     $('use').hidden = armed || hp <= 0 || !nearChest();
     $('use').textContent = (opened ? 'Take dagger' : 'Open chest') + (matchMedia('(pointer: fine)').matches ? ' (E)' : '');
@@ -190,16 +241,8 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
           bite -= slowed > 0 ? dt * 0.5 : dt;
           if (bite <= 0) {
             bite = 1.1;
-            hp = Math.max(0, hp - 20);
-            hurt = 1;
             cry('bite');
-            navigator.vibrate?.(120);
-            bars();
-            if (hp === 0) {
-              $('msg').textContent = 'You were defeated';
-              $('retry').hidden = false;
-              document.exitPointerLock?.();
-            }
+            hitPlayer(20);
           }
         }
       } else if (state === 'idle' && timer <= 0) {
@@ -237,7 +280,8 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     const s = Math.sin(swing / 0.3 * Math.PI);
     dagger.position.set(Math.min(0.32, camera.aspect * 0.3) - s * 0.15, -0.25, -0.6 - s * 0.25);
     dagger.rotation.set(-0.3 - s * 1.2, 0, 0.3 + s * 0.5);
-    $('mhp').hidden = state === 'dead' || (state !== 'chase' && d > 18);
+    boar.update(dt, hp > 0);
+    enemyBar();
     $('hurt').style.opacity = hurt;
   }
 
@@ -246,6 +290,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) use(); });
   function nextWave(n) {
     wave = n;
+    boar.setActive(false);   // Survival gets new enemy types in Step 2
     MAX_HP = 200 + (n - 1) * 50;
     start();
     $('msg').textContent = `Survival: wave ${n}`;
@@ -257,9 +302,10 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     armed = dagger.visible = !!s.armed;
     loot.visible = opened && !armed;
     $('attack').hidden = !armed;
+    if (s.boarSlain) boar.kill();
     if (s.slain) { mhp = 0; state = 'dead'; timer = 0; bars(); }
   }
-  $('retry').addEventListener('click', () => { reset(); if (wave) nextWave(1); else start(); });
+  $('retry').addEventListener('click', () => { reset(); if (wave) nextWave(1); else { start(true); boar.reset(true); } });
   addEventListener('keydown', e => { if (e.code === 'KeyF' && !e.repeat) attack(); });
   addEventListener('mousedown', e => {
     if (e.button === 0 && document.pointerLockElement === canvas) attack();
@@ -268,7 +314,8 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   start();
   return {
     update, damage, monster, load, dagger, loot,
-    state: () => ({ opened, armed, slain: mhp <= 0 }),
+    state: () => ({ opened, armed, slain: mhp <= 0, boarSlain: boar.hp <= 0 }),
+    enemies,
     survive: () => nextWave(1),
     slow: seconds => { slowed = seconds; },
     get alive() { return mhp > 0; },
