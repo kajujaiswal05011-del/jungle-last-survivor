@@ -15,7 +15,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: !touch });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 220);
+const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 420);
 camera.rotation.order = 'YXZ';
 const solids = buildWorld(scene, touch);
 
@@ -147,14 +147,7 @@ function update(dt) {
   pos.z += vel.y * dt;
 
   // Push the player out of trees and rocks
-  for (const s of solids) {
-    const dx = pos.x - s.x, dz = pos.z - s.z;
-    const d = Math.hypot(dx, dz), min = s.r + 0.35;
-    if (d < min && d > 0) {
-      pos.x = s.x + dx / d * min;
-      pos.z = s.z + dz / d * min;
-    }
-  }
+  solids.resolve(pos, 0.35);
   pos.x = THREE.MathUtils.clamp(pos.x, -LIMIT, LIMIT);
   pos.z = THREE.MathUtils.clamp(pos.z, -LIMIT, LIMIT);
 
