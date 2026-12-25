@@ -81,12 +81,23 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   let MAX_HP = 200, wave = 0;   // wave stays 0 in story mode
   const target = new THREE.Vector2();
   let hp, mhp, state, timer, bite, swing = 0, flash = 0, hurt = 0, walk = 0, slowed = 0;
+  let announced = false, before = 'idle', voiceTimer = 2, stride = 0;
+  // Louder when close, and panned towards the monster's side
+  function cry(name) {
+    const dx = monster.position.x - pos.x, dz = monster.position.z - pos.z, d = Math.hypot(dx, dz) || 1, yaw = getYaw();
+    let level = Math.max(0, 1 - d / 32) ** 1.5;
+    if (name === 'spawn' || name === 'death') level = Math.max(level, 0.3);
+    const pan = THREE.MathUtils.clamp((dx * Math.cos(yaw) - dz * Math.sin(yaw)) / d, -0.9, 0.9);
+    dispatchEvent(new CustomEvent('msfx', { detail: { name, level, pan } }));
+  }
 
   function start() {
     hp = 100;
     mhp = MAX_HP;
     state = 'idle';
     timer = 2;
+    announced = false;
+    before = 'idle';
     bite = hurt = slowed = 0;
     monster.position.set(HOME.x, heightAt(HOME.x, HOME.z), HOME.z);
     monster.rotation.set(0, 0, 0, 'YXZ');
@@ -123,6 +134,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     mhp = Math.max(0, mhp - amount);
     flash = 0.15;
     state = 'chase';
+    cry(mhp <= 0 ? 'death' : 'pain');
     if (mhp <= 0) {
       state = 'dead';
       timer = 2.5;
@@ -180,6 +192,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
             bite = 1.1;
             hp = Math.max(0, hp - 20);
             hurt = 1;
+            cry('bite');
             navigator.vibrate?.(120);
             bars();
             if (hp === 0) {
@@ -197,6 +210,20 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
         moveTo(target.x, target.y, 1.3, dt);
         if (timer <= 0 || Math.hypot(target.x - m.x, target.y - m.z) < 0.6) { state = 'idle'; timer = 2; }
       }
+    }
+
+    // Sounds follow what the monster is doing
+    if (mhp > 0 && hp > 0) {
+      if (!announced) { announced = true; cry('spawn'); }
+      if (state === 'chase' && before !== 'chase') { cry('alert'); voiceTimer = 1.5; }
+      if ((voiceTimer -= dt) <= 0) {
+        const hunting = state === 'chase';
+        cry(hunting ? 'chase' : Math.random() < 0.65 ? 'breathe' : 'grumble');
+        voiceTimer = hunting ? 1.4 + Math.random() * 1.6 : 2.5 + Math.random() * 3;
+      }
+      const step = Math.floor(walk / 4.4);
+      if (step !== stride) { stride = step; cry('step'); }
+      before = state;
     }
 
     // Animation and feedback
