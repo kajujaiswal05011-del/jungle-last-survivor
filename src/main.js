@@ -8,6 +8,7 @@ import { createModels } from './models.js';
 import { createWeapons } from './weapons.js';
 import { createUI } from './ui.js';
 import { buildStructures } from './structures.js';
+import { createInteractions } from './interactions.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -168,6 +169,7 @@ resize();
 
 const weapons = createWeapons({ camera, dagger: combat.dagger, loot: combat.loot });
 const ui = createUI({ pos, combat, magic, lock, getYaw: () => yaw, setYaw: v => { yaw = v; } });
+const interactions = createInteractions({ scene, pos, isPlaying: () => playing && !ui.paused && !magic.busy && !combat.dead });
 
 let last = performance.now();
 renderer.setAnimationLoop(now => {
@@ -180,6 +182,7 @@ renderer.setAnimationLoop(now => {
       combat.update(dt);   // the monster waits during the ritual
     }
     magic.update(dt);
+    interactions.update(dt);   // frozen while the game is paused
   }
   camera.position.set(pos.x, heightAt(pos.x, pos.z) + pos.y + 1.7, pos.z);
   camera.rotation.set(pitch, yaw, 0);
