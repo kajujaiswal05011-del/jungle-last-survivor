@@ -90,7 +90,20 @@ const SOUNDS = {
     noise(2500, 1200, 0.3, 0.2, 'bandpass', 0.95);
     for (let i = 0; i < 8; i++) tone(440 * 2 ** (i / 6), 450 * 2 ** (i / 6), 0.6, 0.06, 'sine', 1.6 + i * 0.35);
   },
-  unlock: () => { chime([523, 659, 784, 1047, 1319, 1568], 0.08, 1.4, 0.09); noise(2000, 9000, 1.2, 0.12, 'highpass'); }
+  unlock: () => { chime([523, 659, 784, 1047, 1319, 1568], 0.08, 1.4, 0.09); noise(2000, 9000, 1.2, 0.12, 'highpass'); },
+  // Temple crystal awakening
+  crystal: () => {
+    for (const f of [220, 330, 440]) tone(f, f * 2, 3.5, 0.05);
+    chime([784, 988, 1175, 1568, 1976], 0.35, 1.4, 0.08, 0.3);
+    noise(3000, 8000, 2.5, 0.06, 'highpass', 0.5);
+  },
+  // Ruins inscription: grinding stone, then a low call
+  inscription: () => {
+    noise(300, 60, 2.5, 0.5, 'lowpass');
+    crackle(14, 2, 0.12, 0.1, 1200);
+    for (const f of [98, 147]) tone(f, f * 0.98, 3.5, 0.1, 'triangle', 0.4);
+    chime([392, 466, 587], 0.5, 1.6, 0.06, 1);
+  }
 };
 
 // Monster voice: a rough, wobbling growl
