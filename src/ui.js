@@ -1,4 +1,4 @@
-import { isMuted, toggleMute } from './audio.js';
+import { isMuted, toggleMute, getVolume, setVolume } from './audio.js';
 import { pathX } from './world.js';
 
 const CSS = `
@@ -9,6 +9,7 @@ const CSS = `
 #menu button:active, #pause button:active { transform: scale(.95); }
 #menu button:disabled { opacity: .4; }
 #pause { position: fixed; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; overflow: auto; background: #04120ce6; animation: rise .25s ease; }
+#settings { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 #panel { position: static !important; transform: none !important; }
 .bar { font-family: Georgia, serif !important; letter-spacing: 1px; }
 .bar i { height: 11px !important; border: 1px solid #e8c56a !important; border-radius: 8px; box-shadow: 0 0 0 2px #0008, inset 0 3px 3px #fff6; }
@@ -32,6 +33,12 @@ export function createUI({ pos, combat, magic, getYaw, setYaw, lock }) {
   document.body.insertAdjacentHTML('beforeend', `<div id="pause" hidden><h2 id="ptitle"></h2>
     <button class="big" id="resume"></button><div id="settings"><button class="big" id="sound"></button></div>
     <button class="big" id="open">Settings</button><button class="big" id="home">Main Menu</button></div>`);
+  for (const [kind, label] of [['effects', 'Effects volume'], ['ambience', 'Ambience volume']]) {
+    $('settings').insertAdjacentHTML('beforeend', `<label style="text-align:center">${label}<br><input type="range" min="0" max="1" step="0.05" style="width:min(240px,75vw);touch-action:pan-x"></label>`);
+    const slider = $('settings').lastElementChild.querySelector('input');
+    slider.value = getVolume(kind);
+    slider.oninput = () => setVolume(kind, Number(slider.value));
+  }
   const panel = $('panel');
   $('gear').remove();
   $('settings').prepend(panel);
