@@ -83,6 +83,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   const target = new THREE.Vector2();
   let hp, mhp, state, timer, bite, swing = 0, flash = 0, hurt = 0, walk = 0, slowed = 0;
   let announced = false, before = 'idle', voiceTimer = 2, stride = 0;
+  let shieldUnlocked = false, guard = () => false;   // Ancient Shield
   // Louder when close, and panned towards the monster's side
   function cry(name, at = monster.position) {
     const dx = at.x - pos.x, dz = at.z - pos.z, d = Math.hypot(dx, dz) || 1, yaw = getYaw();
@@ -130,7 +131,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     }
   };
   function hitPlayer(amount) {
-    if (hp <= 0) return;
+    if (hp <= 0 || guard()) return;   // blocked by the Ancient Shield
     hp = Math.max(0, hp - amount);
     hurt = 1;
     navigator.vibrate?.(120);
@@ -298,6 +299,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     opened = !!s.opened;
     armed = dagger.visible = !!s.armed;
     loot.visible = opened && !armed;
+    shieldUnlocked = !!s.shield;   // older saves simply do not have it yet
     $('attack').hidden = !armed;
     if (s.boarSlain) boar.kill();
     if (s.slain) { mhp = 0; state = 'dead'; timer = 0; bars(); }
@@ -311,9 +313,12 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
   start();
   return {
     update, damage, monster, load, dagger, loot,
-    state: () => ({ opened, armed, slain: mhp <= 0, boarSlain: boar.hp <= 0 }),
+    state: () => ({ opened, armed, slain: mhp <= 0, boarSlain: boar.hp <= 0, shield: shieldUnlocked }),
+    unlockShield: () => { shieldUnlocked = true; },
+    get shieldUnlocked() { return shieldUnlocked; },
+    protect: fn => { guard = fn; },
     enemies,
-    survive: () => nextWave(1),
+    survive: () => { shieldUnlocked = true; nextWave(1); },
     slow: seconds => { slowed = seconds; },
     get alive() { return mhp > 0; },
     get dead() { return hp <= 0; }
