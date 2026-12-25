@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createGroundMaterial, groundWeights } from './ground.js';
 
 export const LIMIT = 95;
 import { createSolids } from './collision.js';
@@ -59,12 +60,13 @@ export function buildWorld(scene, lowPower) {
   const mat = color => materials[color] ??= new THREE.MeshLambertMaterial({ color, flatShading: true });
 
   // Terrain in square tiles, so tiles out of sight are not drawn
-  const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const c = new THREE.Color(), shade = new THREE.Color(0x2f5a2c), soil = new THREE.Color(0xa8854f), n = new THREE.Vector3();
+  const groundMat = createGroundMaterial({ size: 512 });
+  groundMat.vertexColors = true;   // tint that keeps paths lighter than the jungle floor
+  const n = new THREE.Vector3();
   const TILE = 40;
   for (let tx = -100; tx <= 100; tx += TILE) for (let tz = -100; tz <= 100; tz += TILE) {
     const land = new THREE.PlaneGeometry(TILE, TILE, 24, 24).rotateX(-Math.PI / 2).translate(tx, 0, tz);
-    const p = land.attributes.position, normals = land.attributes.normal, colors = [];
+    const p = land.attributes.position, normals = land.attributes.normal, colors = [], mix = [];
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);
       p.setY(i, heightAt(x, z));
@@ -72,13 +74,12 @@ export function buildWorld(scene, lowPower) {
       normals.setXYZ(i, n.x, n.y, n.z);
       let edge = Math.min(trailDist(x, z) - 1.6, Math.hypot(x - CAMP.x, z - CAMP.z) - 6);
       for (const area of AREAS) edge = Math.min(edge, Math.hypot(x - area.x, z - area.z) - area.r * 0.6);
-      c.set(0x4a7a32).lerp(shade, 0.5 + 0.5 * Math.sin(x * 0.19) * Math.sin(z * 0.23));
-      c.lerp(soil, 1 - THREE.MathUtils.smoothstep(edge, -0.5, 1.5));
-      if (Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5) c.set(0x9a8a5c);
-      c.offsetHSL(0, 0, Math.sin(x * 12.9 + z * 78.2) * 0.025);
-      colors.push(c.r, c.g, c.b);
+      mix.push(...groundWeights(x, z, edge, Math.hypot(x - POND.x, z - POND.z) - POND.r));
+      const onPath = 1 - THREE.MathUtils.smoothstep(edge, -0.5, 1.5);
+      colors.push(0.8 + 0.5 * onPath, 0.88 + 0.3 * onPath, 0.75 + 0.3 * onPath);
     }
     land.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    land.setAttribute('groundMix', new THREE.Float32BufferAttribute(mix, 4));
     const mesh = new THREE.Mesh(land, groundMat);
     mesh.userData.ground = true;
     scene.add(mesh);
