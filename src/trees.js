@@ -90,10 +90,8 @@ function trunkGeometry(detail) {
   for (let i = 0; i < detail.branches; i++) {
     const a = i / detail.branches * Math.PI * 2 + rand(), y = 2.6 + i * 0.45, reach = 1.2 + rand() * 0.4;
     const at = (r, h) => V(Math.cos(a) * r, h, Math.sin(a) * r);
-    const path = detail.rootSteps === 2
-      ? [at(0.05, y), at(reach * 0.55, y + 0.9), at(reach, y + 1.6)]
-      : [at(0.05, y), at(reach * 0.4, y + 0.65), at(reach * 0.72, y + 1.15), at(reach, y + 1.75)];
-    const size = detail.rootSteps === 2 ? [0.12, 0.08, 0.03] : [0.12, 0.095, 0.065, 0.03];
+    const path = [at(0.05, y), at(reach * 0.55, y + 0.9), at(reach, y + 1.6)];
+    const size = [0.12, 0.08, 0.03];
     tube(path, size, detail.thin);
   }
 
@@ -115,7 +113,7 @@ export function createTrunks(lowPower = false) {
   const detail = {
     Low: { sides: 5, rings: 3, roots: 3, branches: 2, thin: 3, rootSteps: 2 },
     Medium: { sides: 6, rings: 5, roots: 3, branches: 3, thin: 3, rootSteps: 2 },
-    High: { sides: 8, rings: 7, roots: 4, branches: 3, thin: 4, rootSteps: 3 }
+    High: { sides: 6, rings: 6, roots: 4, branches: 3, thin: 3, rootSteps: 3 }
   }[level];
   return {
     geometry: trunkGeometry(detail),
