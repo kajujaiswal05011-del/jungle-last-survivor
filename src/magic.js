@@ -405,5 +405,13 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     shots = [];
   }
 
-  return { update, reset, unlock, get unlocked() { return unlocked; }, get busy() { return ritual !== null; } };
+  // Used by the Ancient Shield and the temple awakening
+  function spend(cost) {
+    if (!unlocked || energy < cost) return false;
+    energy -= cost;
+    return true;
+  }
+  const showBook = t => fx.ritualBook(t);   // a negative number hides the book
+
+  return { update, reset, unlock, spend, showBook, get unlocked() { return unlocked; }, get busy() { return ritual !== null; } };
 }
