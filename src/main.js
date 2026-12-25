@@ -7,6 +7,7 @@ import { createGfx } from './gfx.js';
 import { createModels } from './models.js';
 import { createWeapons } from './weapons.js';
 import { createUI } from './ui.js';
+import { buildStructures } from './structures.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -18,6 +19,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 420);
 camera.rotation.order = 'YXZ';
 const solids = buildWorld(scene, touch);
+buildStructures(scene, solids);   // temple and ruins; before models and gfx, so they get shadows
 
 // Player
 const pos = new THREE.Vector3(pathX(40), 0, 40);
