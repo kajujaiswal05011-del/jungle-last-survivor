@@ -71,7 +71,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   const fx = createFx(scene, camera);
   const veil = add('<div id="veil"></div>');
   const flash = add('<div id="flash"></div>');
-  let ritual = null, casting = null, flashing = 0, frost = 0, lowered = 0;
+  let ritual = null, casting = null, flashing = 0, lowered = 0;
 
   // Ice crystals that cover a slowed monster
   const ice = new THREE.Group();
@@ -82,8 +82,13 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     c.scale.y = 2;
     c.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6);
   }
-  combat.monster.add(ice);
-  ice.visible = false;
+  const { enemies } = combat;
+  for (const enemy of enemies) {
+    enemy.ice = ice.clone();
+    enemy.ice.visible = false;
+    enemy.frost = 0;
+    enemy.root.add(enemy.ice);
+  }
 
   let unlocked = false, energy = 100, note = 0, shots = [], effects = [];
   const near = () => Math.hypot(pos.x - ALTAR.x, pos.z - ALTAR.z) < 3;
@@ -180,28 +185,34 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     m.position.copy(point);
     effect(m, 0.35, 6);
   }
-  const chestOfMonster = () => combat.monster.position.clone().setY(combat.monster.position.y + 0.9);
 
   function aim() {
     const eye = camera.position;
     const dir = camera.getWorldDirection(new THREE.Vector3());
-    const to = chestOfMonster().sub(eye);
-    return { dir, distance: to.length(), aimed: combat.alive && dir.dot(to.normalize()) > 0.9 };
+    let target = null, distance = Infinity;   // the nearest enemy close to the crosshair
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      const to = enemy.center().sub(eye), d = to.length();
+      if (d < distance && dir.dot(to.normalize()) > 0.9) { target = enemy; distance = d; }
+    }
+    return { dir, distance, target };
   }
 
   // Step 1: check and pay, then start the hand sign
   function cast(spell) {
     if (!unlocked || !isPlaying() || combat.dead || casting || spell.wait > 0) return;
     if (energy < spell.cost) return sound('lowmana'), say('Not enough magic energy', 1.2);
+    let locked = null;
     if (spell.name === 'Bolt') {
       const a = aim();
-      if (!a.aimed || a.distance > 18) return say('No target for lightning', 1.2);
+      locked = a.target;
+      if (!locked || a.distance > 18) return say('No target for lightning', 1.2);
     }
     energy -= spell.cost;
     sound('charge-' + spell.name);
     if (energy < 25) setTimeout(() => sound('lowmana'), 1800);
     spell.wait = spell.cooldown;
-    casting = { spell, t: 0, time: spell.name === 'Bolt' ? 1.1 : 0.8, done: false };
+    casting = { spell, target: locked, t: 0, time: spell.name === 'Bolt' ? 1.1 : 0.8, done: false };
   }
 
   function arc(a, b, width, jitter, life) {
@@ -219,11 +230,11 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   }
 
   // Step 2: release the spell
-  function release(spell) {
+  function release(spell, locked) {
     sound('launch-' + spell.name);
     if (spell.name === 'Bolt') {
-      if (!combat.alive) return;
-      const end = chestOfMonster(), sky = end.clone().setY(end.y + 9);
+      if (!locked.alive) return;
+      const end = locked.center(), sky = end.clone().setY(end.y + 9);
       arc(sky, end, 0.12, 0.6, 0.45);
       for (let i = 0; i < 4; i++) {
         const start = sky.clone().lerp(end, 0.2 + i * 0.2);
@@ -234,13 +245,13 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
       arc(sky, end, 0.04, 1.1, 0.25);
       fx.spawn(end, 0xe2ccff, 35, 5, 0.6, 0.07, 9);
       flashing = 0.6;
-      combat.damage(spell.damage);
+      locked.damage(spell.damage);
       return;
     }
     const hand = spell.name === 'Fire' ? 0 : 1;
     const from = fx.handPoint(hand);
-    const { dir, aimed } = aim();
-    const goal = aimed ? chestOfMonster() : camera.position.clone().addScaledVector(dir, 20);
+    const { dir, target } = aim();
+    const goal = target ? target.center() : camera.position.clone().addScaledVector(dir, 20);
     const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 0), glow(spell.name === 'Fire' ? 0xffe066 : 0xe8fbff));
     const shell = part(mesh, new THREE.IcosahedronGeometry(0.25, 1),
       new THREE.MeshBasicMaterial({ color: spell.color, transparent: true, opacity: 0.5, depthWrite: false }), 0, 0, 0);
@@ -278,7 +289,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
       }
       fx.spawn(point, color, 2, 0.2, 0.25, 0.008 + p * 0.015);
     }
-    if (!c.done && p >= 0.65) { c.done = true; release(c.spell); }
+    if (!c.done && p >= 0.65) { c.done = true; release(c.spell, c.target); }
     if (p >= 1) { casting = null; fx.pose('rest'); }
   }
 
@@ -327,9 +338,11 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
     veil.style.opacity = ritual !== null ? 0.45 + Math.sin(ritual * 8) * 0.2 : 0;
     flashing = Math.max(0, flashing - dt * 1.6);
     flash.style.opacity = flashing;
-    frost = combat.alive ? Math.max(0, frost - dt) : 0;
-    ice.visible = frost > 0;
-    if (frost > 0 && Math.random() < dt * 20) fx.spawn(chestOfMonster(), 0xdff6ff, 1, 0.8, 0.8, 0.05, 2);
+    for (const enemy of enemies) {
+      enemy.frost = enemy.alive ? Math.max(0, enemy.frost - dt) : 0;
+      enemy.ice.visible = enemy.frost > 0;
+      if (enemy.frost > 0 && Math.random() < dt * 20) fx.spawn(enemy.center(), 0xdff6ff, 1, 0.8, 0.8, 0.05, 2);
+    }
     take.hidden = unlocked || ritual !== null || combat.dead || !near();
     take.textContent = 'Take the magic book' + (fine ? ' (E)' : '');
     if (note > 0 && (note -= dt) <= 0) message.textContent = '';
@@ -349,13 +362,13 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
       shine(p, shot.spell.color, 15);
       const fire = shot.spell.name === 'Fire';
       fx.spawn(p, fire ? (Math.random() < 0.5 ? 0xff6a1a : 0xffc12e) : 0xcdf3ff, 2, 0.5, 0.35, fire ? 0.1 : 0.06, fire ? -2 : 1);
-      const hit = combat.alive && p.distanceTo(chestOfMonster()) < 1;
+      const hit = enemies.find(e => e.alive && p.distanceTo(e.center()) < e.radius + 0.1);
       const blocked = p.y < heightAt(p.x, p.z) ||
         (p.y < heightAt(p.x, p.z) + 3 && solids.some(s => Math.hypot(p.x - s.x, p.z - s.z) < s.r));
       if (!hit && !blocked && shot.life > 0) return true;
       if (hit) {
-        combat.damage(shot.spell.damage);
-        if (shot.spell.name === 'Ice') { combat.slow(4); frost = 4; }
+        hit.damage(shot.spell.damage);
+        if (shot.spell.name === 'Ice') { hit.slow(4); hit.frost = 4; }
       }
       burst(p, shot.spell.color);
       impact(p, shot.spell.name, shot.spell.color);
@@ -385,7 +398,7 @@ export function createMagic({ scene, camera, pos, solids, combat, isPlaying }) {
   function reset() {
     energy = 100;
     casting = null;
-    frost = 0;
+    enemies.forEach(e => { e.frost = 0; });
     fx.pose('rest');
     SPELLS.forEach(s => { s.wait = 0; });
     shots.forEach(s => scene.remove(s.mesh));
