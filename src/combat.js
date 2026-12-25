@@ -202,10 +202,7 @@ export function createCombat({ scene, camera, canvas, pos, solids, getYaw, isPla
     monster.rotation.y = Math.atan2(dx, dz);
     m.x += dx / d * speed * dt;
     m.z += dz / d * speed * dt;
-    for (const s of solids) {
-      const ox = m.x - s.x, oz = m.z - s.z, o = Math.hypot(ox, oz), min = s.r + 0.5;
-      if (o < min && o > 0) { m.x = s.x + ox / o * min; m.z = s.z + oz / o * min; }
-    }
+    solids.resolve(m, 0.5);
     m.x = THREE.MathUtils.clamp(m.x, -LIMIT, LIMIT);
     m.z = THREE.MathUtils.clamp(m.z, -LIMIT, LIMIT);
     walk += dt * speed * 4;
