@@ -109,6 +109,16 @@ const SOUNDS = {
   shield: () => { tone(180, 540, 0.5, 0.14, 'triangle'); chime([659, 988, 1319], 0.06, 0.8, 0.07); noise(800, 4000, 0.5, 0.1); },
   block: () => { tone(1200, 500, 0.25, 0.2, 'triangle'); noise(5000, 2000, 0.12, 0.25, 'highpass'); },
   shieldend: () => chime([988, 659, 440], 0.1, 0.35, 0.07),
+  // Hidden stone door: a shudder, long grinding, then a heavy thud
+  door: () => {
+    noise(180, 90, 0.6, 0.5, 'lowpass');
+    noise(420, 160, 2.5, 0.45, 'lowpass', 0.5);
+    noise(900, 600, 2.3, 0.08, 'bandpass', 0.6);
+    crackle(30, 2.4, 0.14, 0.5, 1500);
+    tone(48, 34, 2.8, 0.18, 'triangle');
+    noise(250, 50, 0.6, 0.7, 'lowpass', 2.85);
+    tone(80, 30, 0.6, 0.35, 'sine', 2.85);
+  },
   // Ruins inscription: grinding stone, then a low call
   inscription: () => {
     noise(300, 60, 2.5, 0.5, 'lowpass');
