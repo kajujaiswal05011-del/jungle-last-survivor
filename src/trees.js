@@ -184,43 +184,63 @@ function canopyGeometry(style, clusters, grow) {
   const positions = [], normals = [], uvs = [], colors = [], index = [];
   const dark = new THREE.Color(style.dark), light = new THREE.Color(style.light);
 
+  // One pointed leaf (two triangles), aimed in any direction
+  function addLeaf(cx, cy, cz, yaw, pitch, roll, length, width, shade) {
+    const fx = Math.cos(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.sin(yaw) * Math.cos(pitch);
+    // Side direction, rolled so leaves are not all flat
+    const sx = -Math.sin(yaw) * Math.cos(roll), sy = Math.sin(roll), sz = Math.cos(yaw) * Math.cos(roll);
+    const first = positions.length / 3;
+
+    // along: 0 at the stalk, 1 at the tip. side: -1 left, 1 right
+    const add = (along, side) => {
+      const x = cx + fx * length * along + sx * width * side;
+      const y = Math.max(2.4,   // keeps leaves above eye level
+        cy + fy * length * along + sy * width * side - style.droop * along * along * length + Math.abs(side) * 0.07);
+      const z = cz + fz * length * along + sz * width * side;
+      positions.push(x, y, z);
+      // Normals point out of the crown, which gives it soft, rounded shading
+      const n = new THREE.Vector3(x, y - style.middle + 1.2, z).normalize();
+      normals.push(n.x, n.y, n.z);
+      uvs.push(0.5 + side * 0.5, along);
+      const height = THREE.MathUtils.clamp((y - style.middle + 1.5) / 3, 0, 1);
+      const color = dark.clone().lerp(light, height * 0.7 + along * 0.3).multiplyScalar(shade);
+      colors.push(color.r, color.g, color.b);
+    };
+    add(0, 0);
+    add(0.45, -1);
+    add(0.45, 1);
+    add(1, 0);
+
+    for (const [a, b, c] of [[0, 1, 2], [1, 3, 2]]) {
+      // Both windings, so leaves show from above and below
+      index.push(first + a, first + b, first + c, first + a, first + c, first + b);
+    }
+  }
+
+  const spots = [];
+  const inward = 1.6 - 0.6 * grow;   // larger leaves sit closer in, keeping the same outline
   for (let i = 0; i < clusters; i++) {
-    const [sx, cy, sz] = style.spot(i, clusters, rand);
-    const inward = 1.6 - 0.6 * grow;   // larger leaves sit closer in, keeping the same outline
-    const cx = sx * inward, cz = sz * inward;
+    const [x, y, z] = style.spot(i, clusters, rand);
+    const cx = x * inward * 1.3, cz = z * inward * 1.3;   // a wider crown
+    spots.push([cx, y, cz]);
     const shade = 0.82 + rand() * 0.36;   // every cluster a slightly different green
     for (let leaf = 0; leaf < 8; leaf++) {
-      const yaw = leaf * Math.PI / 4 + rand() * 0.6;
-      const dx = Math.cos(yaw), dz = Math.sin(yaw);
-      const length = style.length * grow * (0.75 + rand() * 0.45);
-      const width = style.width * grow * (0.8 + rand() * 0.4);
-      const lift = leaf % 2 ? 0.28 : 0;   // two layers inside each cluster
-      const first = positions.length / 3;
-
-      // along: 0 at the stalk, 1 at the tip. side: -1 left, 1 right
-      const add = (along, side) => {
-        const x = cx + dx * length * along - dz * width * side;
-        const y = cy + lift + 0.2 * along - style.droop * along * along * length + Math.abs(side) * 0.07;
-        const z = cz + dz * length * along + dx * width * side;
-        positions.push(x, y, z);
-        // Normals point out of the crown, which gives it soft, rounded shading
-        const n = new THREE.Vector3(x, y - style.middle + 1.2, z).normalize();
-        normals.push(n.x, n.y, n.z);
-        uvs.push(0.5 + side * 0.5, along);
-        const height = THREE.MathUtils.clamp((y - style.middle + 1.5) / 3, 0, 1);
-        const color = dark.clone().lerp(light, height * 0.7 + along * 0.3).multiplyScalar(shade);
-        colors.push(color.r, color.g, color.b);
-      };
-      add(0, 0);
-      add(0.45, -1);
-      add(0.45, 1);
-      add(1, 0);
-
-      for (const [a, b, c] of [[0, 1, 2], [1, 3, 2]]) {
-        // Both windings, so leaves show from above and below
-        index.push(first + a, first + b, first + c, first + a, first + c, first + b);
-      }
+      const yaw = leaf * Math.PI / 4 + rand() * 0.8;
+      // Alternate upward and downward leaves so the crown looks full from the side
+      const pitch = (leaf % 2 ? 0.55 : -0.3) + (rand() - 0.5) * 0.7;
+      const roll = (rand() - 0.5) * 1.8;
+      const length = style.length * grow * (0.7 + rand() * 0.5);
+      const width = style.width * grow * 1.5 * (0.8 + rand() * 0.4);
+      addLeaf(cx, y + (leaf % 2 ? 0.14 : -0.08), cz, yaw, pitch, roll, length, width, shade);
     }
+  }
+
+  // Large dark inner leaves that block see-through gaps
+  for (let i = 0; i < 14; i++) {
+    const [x, y, z] = spots[Math.floor(i * spots.length / 14)];
+    const size = 0.75 + 0.3 * Math.hypot(x, z);
+    addLeaf(x * 0.35, y - 0.1, z * 0.35, i * 2.4, (rand() - 0.5) * 1.6, (rand() - 0.5) * 2.2,
+      size * 1.1, size * 0.4, 0.55);
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -240,9 +260,9 @@ export function createCanopies(lowPower = false) {
   const level = quality === 'Low' ? 'Low' : quality === 'High' ? 'High' : quality === 'Medium' || lowPower ? 'Medium' : 'High';
   // Fewer clusters use larger leaves, so the crown stays filled
   const detail = {
-    Low: { clusters: 7, grow: 1.5 },
-    Medium: { clusters: 14, grow: 1.2 },
-    High: { clusters: 22, grow: 1 }
+    Low: { clusters: 8, grow: 1.5 },
+    Medium: { clusters: 16, grow: 1.2 },
+    High: { clusters: 24, grow: 1 }
   }[level];
   return {
     geometries: STYLES.map(style => canopyGeometry(style, detail.clusters, detail.grow)),
