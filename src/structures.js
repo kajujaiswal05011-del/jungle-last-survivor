@@ -31,9 +31,10 @@ export function buildStructures(scene, solids) {
     const circle = (x, z, r) => solids.push({ x: centre.x + x, z: centre.z + z, r });
     const block = (x, z, w, d) => solids.push({ x: centre.x + x, z: centre.z + z, hw: w / 2, hd: d / 2 });
 
-    build({ put, circle, block });
-
+    // For objects that must stay separate, so they can move
     const group = new THREE.Group();
+    build({ put, circle, block, add: mesh => group.add(mesh) });
+
     for (const [material, list] of parts) group.add(new THREE.Mesh(mergeGeometries(list), material));
     // Hidden when far away in the fog
     const lod = new THREE.LOD();
@@ -44,7 +45,7 @@ export function buildStructures(scene, solids) {
   }
 
   // ---- Ancient temple (the entrance faces south, towards the camp) ----
-  site('temple', ({ put, circle, block }) => {
+  site('temple', ({ put, circle, block, add }) => {
     // A wall that is both visible and solid, with a mossy top
     const wall = (x, z, w, d) => {
       put(box(w, 4.2, d), stone, x, 2.1, z);
@@ -71,7 +72,10 @@ export function buildStructures(scene, solids) {
     // Shrine with a glowing crystal
     put(box(2, 1.1, 1.2), stone, 0, 0.55, -11.4);
     put(box(2.3, 0.2, 1.45), darkStone, 0, 1.15, -11.4);
-    put(new THREE.OctahedronGeometry(0.45), glow, 0, 1.95, -11.4);
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), glow);
+    crystal.name = 'temple-crystal';
+    crystal.position.set(0, 1.95, -11.4);
+    add(crystal);
     block(0, -11.4, 2.3, 1.45);
     for (const x of [-5.95, 5.95]) for (const z of [-11, -9, -7.5]) put(box(0.06, 0.7, 0.25), glow, x, 2.2, z);
 
