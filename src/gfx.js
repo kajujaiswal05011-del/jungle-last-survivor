@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, pathX, POND } from './world.js';
+import { heightAt, POND } from './world.js';
 
 const PRESETS = {
   Low: { lod: 20, ratio: 1, shadow: 0, density: 0.35, motes: 0, fog: 48, rays: false },
@@ -28,20 +28,20 @@ const speckle = () => canvasTexture(128, (g, n) => {
 
 export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.15;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  const haze = 0x8da57a;   // green-gold jungle haze
+  const haze = 0xaec28e;   // pale green-gold jungle haze
   scene.background = new THREE.Color(haze);
   scene.fog.color.set(haze);
-  scene.fog.near = 8;
+  scene.fog.near = 14;
 
   let sun;
   scene.traverse(o => {
     if (o.isDirectionalLight) sun = o;
-    if (o.isHemisphereLight) { o.color.set(0xbfd6b0); o.groundColor.set(0x3a3018); o.intensity = 1.25; }
+    if (o.isHemisphereLight) { o.color.set(0xcadcc2); o.groundColor.set(0x5c4c28); o.intensity = 1.7; }
   });
-  sun.color.set(0xffd391);
-  sun.intensity = 3.3;
+  sun.color.set(0xffd28a);
+  sun.intensity = 3.0;
   Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 90 });
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.05;
@@ -77,16 +77,20 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
 
   // Sky gradient and distant mountains
   const skyGeo = new THREE.SphereGeometry(300, 24, 12);
-  const top = new THREE.Color(0x9dbdb0), low = new THREE.Color(haze), c = new THREE.Color();
+  const top = new THREE.Color(0x86b4b8), low = new THREE.Color(haze), c = new THREE.Color();
   const colors = [];
+  // Warm glow on the sun's side of the sky, kept low so it shows between trees
+  const glow = new THREE.Color(0xffe2a0), toGlow = new THREE.Vector3(-24, 14, -10).normalize(), dir = new THREE.Vector3();
   for (let i = 0; i < skyGeo.attributes.position.count; i++) {
     c.copy(low).lerp(top, THREE.MathUtils.clamp(skyGeo.attributes.position.getY(i) / 150, 0, 1));
+    dir.fromBufferAttribute(skyGeo.attributes.position, i).normalize();
+    c.lerp(glow, Math.pow(Math.max(0, dir.dot(toGlow)), 5) * 0.65);
     colors.push(c.r, c.g, c.b);
   }
   skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false }));
   scene.add(sky);
-  const far = new THREE.MeshBasicMaterial({ color: 0x647f5e, fog: false });
+  const far = new THREE.MeshBasicMaterial({ color: 0x87a077, fog: false });
   for (let i = 0; i < 18; i++) {
     const a = i / 18 * Math.PI * 2, h = 24 + (i * 7) % 17;
     const m = new THREE.Mesh(new THREE.ConeGeometry(40, h * 1.7, 7), far);
@@ -129,11 +133,10 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
     g.fillRect(0, 0, n, n);
   });
   const rays = new THREE.Group();
-  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffdf96, map: beam, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  for (let i = 0; i < 10; i++) {
-    const z = 35 - i * 8;
+  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffdf96, map: beam, transparent: true, opacity: 0.11, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  for (let i = 0; i < 6; i++) {
     const ray = new THREE.Mesh(new THREE.PlaneGeometry(1.2 + i % 3 * 0.7, 18), rayMat);
-    ray.position.set(pathX(z) + (i % 2 ? 4 : -4), 8, z);
+    ray.userData.spot = [i * 17 % 48, i * 29 % 48];   // place inside a repeating 48 m square
     ray.rotation.order = 'YXZ';   // turn to the player first, then lean
     ray.rotation.z = -0.5;
     rays.add(ray);
@@ -200,11 +203,23 @@ export function createGfx({ renderer, scene, camera, pos, monster, touch }) {
       sky.position.copy(camera.position);
       const x = Math.round(pos.x), z = Math.round(pos.z);
       sun.target.position.set(x, 0, z);
-      sun.position.set(x - 22, 27, z + 12);
+      sun.position.set(x - 24, 27, z - 10);
       ripple.offset.set(time * 0.03, time * 0.02);
       motes.position.set(pos.x, heightAt(pos.x, pos.z) + Math.sin(time) * 0.2, pos.z);
       motes.rotation.y = time * 0.03;
-      if (rays.visible) for (const ray of rays.children) ray.rotation.y = Math.atan2(pos.x - ray.position.x, pos.z - ray.position.z);
+      if (rays.visible) for (const ray of rays.children) {
+        // Beams stay put in the world and reappear around the player as you walk
+        const [sx, sz] = ray.userData.spot;
+        const dx = THREE.MathUtils.euclideanModulo(sx - pos.x, 48) - 24;
+        const dz = THREE.MathUtils.euclideanModulo(sz - pos.z, 48) - 24;
+        const d = Math.hypot(dx, dz);
+        // Shrink away when very close or far, so they never fill the screen or pop in
+        const size = THREE.MathUtils.smoothstep(d, 5, 11) * (1 - THREE.MathUtils.smoothstep(d, 17, 24));
+        ray.visible = size > 0.01;
+        ray.scale.x = size;
+        ray.position.set(pos.x + dx, heightAt(pos.x + dx, pos.z + dz) + 8, pos.z + dz);
+        ray.rotation.y = Math.atan2(-dx, -dz);
+      }
       for (const m of chunks) {
         const s = m.boundingSphere;
         const d = Math.hypot(s.center.x - pos.x, s.center.z - pos.z) - s.radius;
