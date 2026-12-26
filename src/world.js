@@ -160,8 +160,15 @@ export function buildWorld(scene, lowPower) {
   many(bark.geometry, 0, trees, bark.material, false, 0);
   // The near crowns and distant cones share one material
   const canopies = createCanopies(lowPower);
-  [allPines, allLeafy, allWide].forEach((list, i) => many(canopies.geometries[i], 0, list, canopies.material, false,
-    shaded([new THREE.ConeGeometry(1.9, 6.5, 5).translate(0, 3.9, 0)], [0x376b2c, 0x4f8330, 0x678a32][i])));
+  [allPines, allLeafy, allWide].forEach((list, i) => {
+    const far = shaded([new THREE.ConeGeometry(1.9, 6.5, 5).translate(0, 3.9, 0)], [0x376b2c, 0x4f8330, 0x678a32][i]);
+    // Alternate map chunks: vines for broad crowns in one set, spreading crowns in the other
+    for (const useVines of [false, true]) {
+      const part = list.filter(t =>
+        (((Math.floor(t.x / 30) + Math.floor(t.z / 30)) & 1) === (i & 1)) === useVines);
+      many((useVines ? canopies.vined : canopies.geometries)[i], 0, part, canopies.material, false, far);
+    }
+  });
   block(trees, 0.4);
 
   const rocks = grow(scatter(90, 2.8, 0.4, 1.3), 120, 0.4, 1.5);
