@@ -178,7 +178,7 @@ const STYLES = [
   }
 ];
 
-function canopyGeometry(style, clusters, grow) {
+function canopyGeometry(style, clusters, grow, vines = null) {
   let seed = style.seed;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const positions = [], normals = [], uvs = [], colors = [], index = [];
@@ -243,6 +243,71 @@ function canopyGeometry(style, clusters, grow) {
       size * 1.1, size * 0.4, 0.55);
   }
 
+  if (vines) addVines(vines);
+
+  // Thin hanging strands. Their tops are hidden inside the outer leaf clusters.
+  function addVines({ count, segments, leaves }) {
+    let vineSeed = style.seed + 7;   // separate numbers, so the crown itself never changes
+    const random = () => (vineSeed = (vineSeed * 16807) % 2147483647) / 2147483647;
+    const lowest = 2.8;
+    const greens = [0x3d5a1e, 0x567a2b, 0x4c5224].map(hex => new THREE.Color(hex));
+
+    // Outer clusters that are high enough, spread around the crown
+    const outer = spots.filter(([x, y, z]) => y > lowest + 0.6 && Math.hypot(x, z) > 0.7)
+      .sort((a, b) => Math.atan2(a[2], a[0]) - Math.atan2(b[2], b[0]));
+    const anchor = i => outer[Math.floor(i * outer.length / count) % outer.length];
+
+    // A three-sided tube following path(t), with a few small leaves
+    function strand(path, thickness, color) {
+      const first = positions.length / 3;
+      const points = [];
+      for (let i = 0; i <= segments; i++) points.push(new THREE.Vector3(...path(i / segments)));
+      points.forEach((p, i) => {
+        // Each ring faces along the vine, so level stretches stay round
+        const along = points[Math.min(i + 1, segments)].clone().sub(points[Math.max(i - 1, 0)]).normalize();
+        const ref = Math.abs(along.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+        const side = along.clone().cross(ref).normalize();
+        const up = along.clone().cross(side);
+        const radius = thickness * (1 - 0.45 * i / segments);
+        for (let j = 0; j <= 3; j++) {
+          const a = j / 3 * Math.PI * 2;
+          const dir = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
+          positions.push(p.x + dir.x * radius, p.y + dir.y * radius, p.z + dir.z * radius);
+          normals.push(dir.x, dir.y, dir.z);
+          uvs.push(0.3, i / segments);
+          colors.push(color.r, color.g, color.b);
+        }
+      });
+      for (let i = 0; i < segments; i++) {
+        for (let j = 0; j < 3; j++) {
+          const a = first + i * 4 + j, b = a + 1, c = a + 4, d = c + 1;
+          index.push(a, b, c, b, d, c);
+        }
+      }
+      for (let i = 0; i < leaves; i++) {
+        const [x, y, z] = path((i + 0.6) / leaves);
+        addLeaf(x, y, z, random() * 6.28, -0.5, random() - 0.5, 0.17, 0.055, 0.9 + random() * 0.3);
+      }
+    }
+
+    for (let i = 0; i < count; i++) {
+      const [ax, ay, az] = anchor(i);
+      const color = greens[i % greens.length];
+      const thickness = 0.018 + random() * 0.016, phase = random() * 6.28;
+      if (i === 0) {   // one sagging loop between two clusters
+        const [bx, by, bz] = anchor(Math.max(1, Math.floor(count / 3)));
+        strand(t => [ax + (bx - ax) * t,
+          Math.max(lowest, ay + (by - ay) * t - 0.9 * Math.sin(Math.PI * t)),
+          az + (bz - az) * t], thickness, color);
+      } else {
+        const length = Math.min(0.7 + random() * 1.3, ay - lowest);
+        strand(t => [ax + Math.sin(t * 3 + phase) * 0.12 * t,
+          ay - length * t,
+          az + Math.cos(t * 2.5 + phase) * 0.12 * t], thickness, color);
+      }
+    }
+  }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
@@ -260,12 +325,17 @@ export function createCanopies(lowPower = false) {
   const level = quality === 'Low' ? 'Low' : quality === 'High' ? 'High' : quality === 'Medium' || lowPower ? 'Medium' : 'High';
   // Fewer clusters use larger leaves, so the crown stays filled
   const detail = {
-    Low: { clusters: 8, grow: 1.5 },
-    Medium: { clusters: 16, grow: 1.2 },
-    High: { clusters: 24, grow: 1 }
+    Low: { clusters: 8, grow: 1.5, vines: null },
+    Medium: { clusters: 16, grow: 1.2, vines: { count: 4, segments: 3, leaves: 3 } },
+    High: { clusters: 24, grow: 1, vines: { count: 6, segments: 4, leaves: 5 } }
   }[level];
+  const geometries = STYLES.map(style => canopyGeometry(style, detail.clusters, detail.grow));
+  // Broad and spreading crowns also come with vines. Other entries reuse the plain shape.
+  const vined = geometries.map((plain, i) => i && detail.vines
+    ? canopyGeometry(STYLES[i], detail.clusters, detail.grow, detail.vines) : plain);
   return {
-    geometries: STYLES.map(style => canopyGeometry(style, detail.clusters, detail.grow)),
+    geometries,
+    vined,
     material: new THREE.MeshLambertMaterial({ map: canopyTexture(), vertexColors: true })
   };
 }
